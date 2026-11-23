@@ -22,12 +22,14 @@ def test_vulnerable_binary_facts(vuln_elf):
 
 @requires_engine
 @requires_gcc
-def test_vulnerable_binary_has_gets_with_address(vuln_elf):
+def test_vulnerable_binary_has_overflow_import_with_address(vuln_elf):
     r = run_recon(str(vuln_elf))
-    gets = next((i for i in r.dangerous_imports if i.name == "gets"), None)
-    assert gets is not None, "gets() should be flagged dangerous"
-    assert gets.category == "overflow"
-    assert isinstance(gets.plt, int) and gets.plt > 0  # evidence specificity
+    strcpy = next((i for i in r.dangerous_imports if i.name == "strcpy"), None)
+    assert strcpy is not None, "strcpy() should be flagged dangerous"
+    assert strcpy.category == "overflow"
+    assert isinstance(strcpy.plt, int) and strcpy.plt > 0  # evidence specificity
+    # the shell primitive is also surfaced
+    assert any(i.name == "system" and i.category == "exec" for i in r.dangerous_imports)
 
 
 @requires_engine
@@ -79,3 +81,25 @@ def test_full_gadget_flag_enumerates_more(vuln_elf):
     curated = run_recon(str(vuln_elf), ReconOptions(full_gadgets=False))
     full = run_recon(str(vuln_elf), ReconOptions(full_gadgets=True))
     assert len(full.gadgets) >= len(curated.gadgets)
+
+
+# --- committed prebuilt fixture (no gcc needed, only an engine) ---------------
+
+
+@requires_engine
+def test_prebuilt_fixture_facts(prebuilt_vuln):
+    r = run_recon(str(prebuilt_vuln))
+    assert r.ok and r.file.bintype == "elf"
+    assert r.protections.nx is False
+    assert r.protections.canary is False
+    assert any(s.name == "win" for s in r.win_candidates)
+    assert any(i.name == "strcpy" for i in r.dangerous_imports)
+    assert any("/bin/sh" in s.value for s in r.strings if s.category == "shell")
+
+
+@requires_engine
+def test_prebuilt_fixture_no_false_win_candidate(prebuilt_vuln):
+    # runtime symbols like _dl_relocate_static_pie must not be flagged as win().
+    r = run_recon(str(prebuilt_vuln))
+    names = {s.name for s in r.win_candidates}
+    assert not any("relocate" in n for n in names)

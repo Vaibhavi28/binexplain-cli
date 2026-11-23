@@ -47,9 +47,11 @@ DANGEROUS_IMPORTS: dict[str, tuple[str, str]] = {
 }
 
 # win()-ish function names worth surfacing as ret2win candidates.
+# Matches win()-ish function names. Alternatives are kept specific enough not to fire
+# on common libc/runtime names (e.g. bare "cat" would match "relo*cat*e").
 WIN_RE = re.compile(
-    r"(win|flag|shell|backdoor|secret|admin|give.?shell|get.?flag|magic|cat|"
-    r"system|execve|vuln|target|print.?flag)",
+    r"(win|flag|shell|backdoor|secret|admin|give.?shell|get.?flag|magic|"
+    r"cat.?flag|read.?flag|vuln|target|print.?flag|pwn)",
     re.IGNORECASE,
 )
 

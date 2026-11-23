@@ -26,13 +26,15 @@ requires_engine = pytest.mark.skipif(
 )
 requires_gcc = pytest.mark.skipif(shutil.which("gcc") is None, reason="gcc not available")
 
-# A deliberately vulnerable program: unbounded gets() into a small buffer, plus a
-# win() that pops a shell. The canonical ret2win teaching shape.
+# A deliberately vulnerable program: unbounded strcpy() of scanf("%s") input into a
+# small buffer, plus a win() that pops a shell. The canonical ret2win teaching shape.
+# (gets() was removed from glibc >= 2.34, so we use strcpy/scanf instead.)
 _VULN_C = r"""
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 void win(void) { system("/bin/sh"); }
-void vuln(void) { char buf[64]; gets(buf); puts(buf); }
+void vuln(void) { char buf[64]; char in[256]; scanf("%s", in); strcpy(buf, in); puts(buf); }
 int main(void) { setvbuf(stdout, 0, 2, 0); vuln(); return 0; }
 """
 
@@ -93,6 +95,15 @@ def hardened_elf(tmp_path_factory) -> Path:
     if out is None:
         pytest.skip("could not compile hardened fixture")
     return out
+
+
+@pytest.fixture(scope="session")
+def prebuilt_vuln() -> Path:
+    """Committed prebuilt ret2win ELF — exercises the real path without gcc."""
+    p = FIXTURE_DIR / "ret2win_x64"
+    if not p.exists():
+        pytest.skip("prebuilt fixture tests/fixtures/ret2win_x64 missing")
+    return p
 
 
 @pytest.fixture
