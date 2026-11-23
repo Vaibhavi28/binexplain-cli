@@ -1,0 +1,117 @@
+"""Recon orchestrator.
+
+``run_recon`` is the single entry point: it opens an engine, pulls facts, and assembles
+a :class:`ReconReport`. It is total — it NEVER raises on a well-formed call. Non-ELF,
+truncated, or engine-less inputs come back as a valid partial report with a ``notes``
+entry explaining the gap (CLAUDE.md principle: works on 100% of inputs).
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+from core.engines.base import EngineUnavailable
+from core.engines.rizin import open_engine
+
+from .checksec import build_protections
+from .gadgets import find_gadgets
+from .imports import classify_imports, dangerous_subset
+from .models import FileFacts, ReconReport
+from .sections import extract_sections
+from .strings import extract_strings
+from .symbols import extract_symbols
+
+
+@dataclass
+class ReconOptions:
+    full_gadgets: bool = False
+    prefer_engine: str | None = None
+
+
+def _endian(value) -> str | None:
+    if not value:
+        return None
+    v = str(value).lower()
+    if v in ("le", "little"):
+        return "little"
+    if v in ("be", "big"):
+        return "big"
+    return v
+
+
+def _file_size(path: str) -> int | None:
+    try:
+        return os.stat(path).st_size
+    except OSError:
+        return None
+
+
+def _populate_file_facts(file: FileFacts, info: dict) -> None:
+    b = info.get("bin", {})
+    core = info.get("core", {})
+    file.format = core.get("format")
+    file.bintype = b.get("bintype")
+    file.arch = b.get("arch")
+    file.bits = b.get("bits") if isinstance(b.get("bits"), int) else None
+    file.endian = _endian(b.get("endian"))
+    file.os = b.get("os")
+    file.binclass = b.get("class")
+    file.linking = "static" if b.get("static") else "dynamic"
+    file.pie = b.get("pie") if b.get("pie") is not None else b.get("pic")
+    file.stripped = b.get("stripped")
+    file.lang = b.get("lang")
+    file.interp = b.get("intrp") or b.get("interp")
+
+
+def _guard(report: ReconReport, label: str, fn):
+    """Run one extractor; on failure, degrade to a note instead of crashing."""
+    try:
+        return fn()
+    except Exception as exc:  # noqa: BLE001 - one bad domain must not sink the report
+        report.notes.append(f"{label}: extraction failed ({exc.__class__.__name__}); skipped")
+        return None
+
+
+def run_recon(path: str, opts: ReconOptions | None = None) -> ReconReport:
+    opts = opts or ReconOptions()
+    report = ReconReport(file=FileFacts(path=path, size=_file_size(path)))
+
+    try:
+        with open_engine(path, prefer=opts.prefer_engine) as eng:
+            report.engine = eng.name
+            info = _guard(report, "info", eng.info) or {}
+            if not info or "bin" not in info:
+                report.notes.append(
+                    "not a recognized executable format; facts limited to file metadata"
+                )
+                return report
+
+            _populate_file_facts(report.file, info)
+
+            raw_imports = _guard(report, "imports", eng.imports) or []
+            report.imports = classify_imports(raw_imports)
+            report.dangerous_imports = dangerous_subset(report.imports)
+
+            report.protections = build_protections(info.get("bin", {}), report.imports)
+
+            syms = _guard(report, "symbols", eng.symbols) or []
+            report.symbols, report.win_candidates = extract_symbols(syms)
+
+            report.sections = extract_sections(_guard(report, "sections", eng.sections) or [])
+            report.strings = extract_strings(_guard(report, "strings", eng.strings) or [])
+
+            gadgets, searched = find_gadgets(eng, opts.full_gadgets)
+            report.gadgets = gadgets
+            report.gadgets_searched = searched
+            if not searched:
+                report.notes.append(
+                    "gadget search needs rzpipe; install it with 'pip install rzpipe'"
+                )
+    except EngineUnavailable as exc:
+        report.engine = "none"
+        report.notes.append(
+            f"no analysis engine available ({exc}); install the rizin package or rzpipe"
+        )
+
+    return report
