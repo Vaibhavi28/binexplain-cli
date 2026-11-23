@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Project-specific
+sandbox/           # throwaway dir for running untrusted binaries
+*.local
+.env
+
+# Heavy / downloaded artifacts — don't track
+libc-database/     # bundled libc db (fetch separately)
+models/            # local model files (Ollama etc.)
+*.bin
+*.so.cache
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp

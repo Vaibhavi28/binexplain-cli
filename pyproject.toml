@@ -1,0 +1,40 @@
+[project]
+name = "binexplain-cli"
+version = "0.0.1"
+description = "Fast CTF binary-exploitation analysis workbench for the terminal"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+    "typer>=0.12",
+    "rich>=13.7",
+]
+
+# Heavy analysis engines — install when the phase needs them, not up front.
+# Phase 0 recon leans on the `rizin` system package + r2pipe.
+# pip install -e ".[analysis]"
+[project.optional-dependencies]
+analysis = [
+    "r2pipe>=1.8",
+    "capstone>=5.0",
+    "ropgadget>=7.5",
+    "pwntools>=4.13",
+]
+# angr is large and slow to install; isolate it.
+symbolic = [
+    "angr>=9.2",
+]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+]
+
+[project.scripts]
+binexplain = "cli.main:app"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["core", "cli"]
