@@ -100,6 +100,37 @@ class RzPipeEngine:
         cmd = f"/Rj {pattern}".rstrip()
         return self._cmdj(cmd, []) or []
 
+    def analyze(self) -> bool:
+        # "aa" is basic analysis (functions + refs) — fast on CTF-sized binaries.
+        # NOT "aaa": full analysis is the slow trap the caller size-gates against.
+        try:
+            self._rz.cmd("e scr.color=0")  # keep disasm text ANSI-free
+            self._rz.cmd("aa")
+            return True
+        except Exception:
+            return False
+
+    def xrefs_to(self, addr: int) -> list[int]:
+        data = self._cmdj(f"axtj @ {addr}", []) or []
+        out: list[int] = []
+        for x in data:
+            if isinstance(x, dict) and isinstance(x.get("from"), int):
+                out.append(x["from"])
+        return out
+
+    def function_info(self, addr: int) -> dict:
+        data = self._cmdj(f"afij @ {addr}", [])
+        if isinstance(data, list) and data and isinstance(data[0], dict):
+            return data[0]
+        if isinstance(data, dict):
+            return data
+        return {}
+
+    def function_disasm(self, addr: int) -> list[dict]:
+        data = self._cmdj(f"pdfj @ {addr}", {}) or {}
+        ops = data.get("ops") if isinstance(data, dict) else None
+        return [o for o in ops if isinstance(o, dict)] if isinstance(ops, list) else []
+
     def close(self) -> None:
         try:
             self._rz.quit()
@@ -161,6 +192,19 @@ class RzBinEngine:
 
     def gadgets(self, pattern: str) -> list:
         return []  # rz-bin cannot search gadgets; orchestrator records a note
+
+    # rz-bin is a static bin-parser: no code analysis / disassembly.
+    def analyze(self) -> bool:
+        return False
+
+    def xrefs_to(self, addr: int) -> list[int]:
+        return []
+
+    def function_info(self, addr: int) -> dict:
+        return {}
+
+    def function_disasm(self, addr: int) -> list[dict]:
+        return []
 
     def close(self) -> None:
         return None

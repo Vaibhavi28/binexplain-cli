@@ -84,7 +84,7 @@ def test_win_candidates_matched_with_address():
         {"name": "system", "vaddr": 0x401060, "type": "FUNC", "is_imported": True},
         {"name": "no_addr_win", "vaddr": 0xFFFFFFFFFFFFFFFF, "type": "FUNC", "is_imported": False},
     ]
-    all_syms, wins = extract_symbols(raw)
+    _all_syms, wins = extract_symbols(raw)
     names = {s.name for s in wins}
     assert "win" in names
     assert "main" not in names

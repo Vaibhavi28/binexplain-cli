@@ -23,17 +23,25 @@ console = Console()
 
 @app.command()
 def analyze(
-    binary: Path = typer.Argument(..., exists=True, readable=True, help="Path to the target binary."),
-    as_json: bool = typer.Option(False, "--json", help="Emit structured JSON instead of a human view."),
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="Path to the target binary."
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit structured JSON instead of a human view."
+    ),
     gadgets: bool = typer.Option(
         False, "--gadgets", "-G", help="Enumerate ALL ROP gadgets (slower; off by default)."
     ),
+    disasm: bool = typer.Option(
+        True, "--disasm/--no-disasm", help="Auto-disassemble input-reader call sites."
+    ),
 ) -> None:
     """Run static recon on a binary: facts about format, protections, imports,
-    strings, symbols, sections, and ROP gadgets. Deterministic and instant."""
+    strings, symbols, sections, ROP gadgets, and input-reader call sites.
+    Deterministic and instant."""
     from core.recon import ReconOptions, run_recon
 
-    report = run_recon(str(binary), ReconOptions(full_gadgets=gadgets))
+    report = run_recon(str(binary), ReconOptions(full_gadgets=gadgets, disasm=disasm))
 
     if as_json:
         console.print_json(data=dataclasses.asdict(report))

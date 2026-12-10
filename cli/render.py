@@ -63,6 +63,7 @@ def render_report(report: ReconReport, console: Console) -> None:
 
     _render_protections(report, console)
     _render_dangerous_imports(report, console)
+    _render_reader_call_sites(report, console)
     _render_symbols(report, console)
     _render_sections(report, console)
     _render_strings(report, console)
@@ -105,6 +106,25 @@ def _render_dangerous_imports(report: ReconReport, console: Console) -> None:
         t.add_row(imp.name, _hex(imp.plt), imp.category or "", imp.note or "")
     console.print(t)
     console.print(f"[dim]+ {benign} other imports[/dim]")
+
+
+def _render_reader_call_sites(report: ReconReport, console: Console) -> None:
+    if not report.reader_call_sites:
+        return
+    console.print(f"[bold]input-reader call sites {_FACT}[/bold]")
+    for site in report.reader_call_sites:
+        where = site.func_name or "?"
+        console.print(
+            f"  [red bold]{site.reader}[/red bold] "
+            f"@ [cyan]{_hex(site.call_vaddr)}[/cyan] "
+            f"in [green]{where}[/green] "
+            f"([magenta]{site.category or '?'}[/magenta])"
+        )
+        for line in site.disasm:
+            marker = "[red bold]>[/red bold]" if line.is_reader_call else " "
+            addr = _hex(line.vaddr)
+            style = "white" if line.is_reader_call else "dim"
+            console.print(f"    {marker} [cyan]{addr}[/cyan]  [{style}]{line.text}[/{style}]")
 
 
 def _render_symbols(report: ReconReport, console: Console) -> None:

@@ -7,11 +7,13 @@ from __future__ import annotations
 
 from .models import (
     Confidence,
+    DisasmLine,
     FileFacts,
     Gadget,
     Import,
     InterestingString,
     Protections,
+    ReaderCallSite,
     ReconReport,
     Section,
     Symbol,
@@ -29,5 +31,7 @@ __all__ = [
     "Section",
     "InterestingString",
     "Gadget",
+    "ReaderCallSite",
+    "DisasmLine",
     "Confidence",
 ]

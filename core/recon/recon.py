@@ -16,6 +16,7 @@ from core.engines.base import EngineUnavailable
 from core.engines.rizin import open_engine
 
 from .checksec import build_protections
+from .disasm import find_reader_call_sites
 from .gadgets import find_gadgets
 from .imports import classify_imports, dangerous_subset
 from .models import FileFacts, ReconReport
@@ -23,11 +24,18 @@ from .sections import extract_sections
 from .strings import extract_strings
 from .symbols import extract_symbols
 
+# Auto-disasm needs basic analysis (`aa`), whose cost scales with code size. Above
+# this many bytes we skip it by default to keep the hot path instant (principle 5);
+# CTF pwn targets are far smaller. ``disasm_max_bytes`` on ReconOptions overrides it.
+_DEFAULT_DISASM_MAX_BYTES = 512 * 1024
+
 
 @dataclass
 class ReconOptions:
     full_gadgets: bool = False
     prefer_engine: str | None = None
+    disasm: bool = True
+    disasm_max_bytes: int = _DEFAULT_DISASM_MAX_BYTES
 
 
 def _endian(value) -> str | None:
@@ -93,6 +101,27 @@ def _guard(report: ReconReport, label: str, fn):
         return None
 
 
+def _run_disasm(report: ReconReport, eng, opts: ReconOptions) -> None:
+    """Size-gated auto-disasm of input-reader call sites (principle 5)."""
+    if not opts.disasm:
+        return
+    size = report.file.size if report.file else None
+    if isinstance(size, int) and size > opts.disasm_max_bytes:
+        report.notes.append(
+            f"auto-disasm skipped: binary is {size // 1024} KiB "
+            f"(> {opts.disasm_max_bytes // 1024} KiB hot-path limit)"
+        )
+        return
+    result = _guard(report, "disasm", lambda: find_reader_call_sites(eng, report.imports))
+    if result is None:
+        return
+    sites, searched = result
+    report.reader_call_sites = sites
+    report.disasm_searched = searched
+    if not searched:
+        report.notes.append("auto-disasm needs rzpipe (the rz-bin fallback cannot analyze)")
+
+
 def run_recon(path: str, opts: ReconOptions | None = None) -> ReconReport:
     opts = opts or ReconOptions()
     report = ReconReport(file=FileFacts(path=path, size=_file_size(path)))
@@ -134,6 +163,8 @@ def run_recon(path: str, opts: ReconOptions | None = None) -> ReconReport:
                 report.notes.append(
                     "gadget search needs rzpipe; install it with 'pip install rzpipe'"
                 )
+
+            _run_disasm(report, eng, opts)
     except EngineUnavailable as exc:
         report.engine = "none"
         report.notes.append(

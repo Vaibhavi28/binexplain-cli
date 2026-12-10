@@ -12,13 +12,13 @@ enum is defined here now so Phase 1 archetype detectors reuse the same vocabular
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from enum import Enum
+from enum import StrEnum
 
 SCHEMA_VERSION = 1
 
 
-class Confidence(str, Enum):
-    """Deterministic facts only in Phase 0. ``str`` base => ``asdict`` emits the value."""
+class Confidence(StrEnum):
+    """Deterministic facts only in Phase 0. ``StrEnum`` => ``asdict`` emits the value."""
 
     FACT = "fact"
 
@@ -104,6 +104,32 @@ class Gadget:
 
 
 @dataclass
+class DisasmLine:
+    """One disassembled instruction in a call-site window."""
+
+    vaddr: int | None
+    text: str  # "call sym.imp.gets"
+    is_reader_call: bool = False  # True on the input-reading call itself
+
+
+@dataclass
+class ReaderCallSite:
+    """A concrete site where the program reads attacker-controlled input.
+
+    This is the evidence-specificity payload (CLAUDE.md principle 2): not "may read
+    unsafely" but "call to gets at 0x4011f8 inside sym.vuln", with the surrounding
+    disassembly so the buffer/offset is visible.
+    """
+
+    reader: str  # import name, e.g. "gets" / "__isoc99_scanf"
+    category: str | None  # the import category, e.g. "overflow"
+    call_vaddr: int | None  # address of the call instruction
+    func_name: str | None  # enclosing function, e.g. "sym.vuln"
+    func_vaddr: int | None  # its entry address
+    disasm: list[DisasmLine] = field(default_factory=list)  # window around the call
+
+
+@dataclass
 class ReconReport:
     """Top-level result. Always valid, even on garbage input (see ``notes``)."""
 
@@ -120,4 +146,6 @@ class ReconReport:
     strings: list[InterestingString] = field(default_factory=list)
     gadgets: list[Gadget] = field(default_factory=list)
     gadgets_searched: bool = False  # distinguishes "ran, none found" from "not run"
+    reader_call_sites: list[ReaderCallSite] = field(default_factory=list)
+    disasm_searched: bool = False  # distinguishes "ran, none found" from "not run"
     notes: list[str] = field(default_factory=list)  # degradation / partial-fact channel

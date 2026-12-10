@@ -46,6 +46,26 @@ DANGEROUS_IMPORTS: dict[str, tuple[str, str]] = {
     "alarm": ("io", "timeout — common in remote CTF services"),
 }
 
+# Imports that read attacker-controlled bytes INTO memory — the call sites worth
+# disassembling for overflow evidence (CLAUDE.md principle 2). A subset of the
+# dangerous imports: format-string sinks (printf) and pure exec targets (system) are
+# not input readers and are covered elsewhere.
+READER_IMPORTS: frozenset[str] = frozenset(
+    {
+        "gets",
+        "fgets",
+        "gets_s",
+        "read",
+        "fread",
+        "scanf",
+        "__isoc99_scanf",
+        "fscanf",
+        "__isoc99_fscanf",
+        "recv",
+        "recvfrom",
+    }
+)
+
 # win()-ish function names worth surfacing as ret2win candidates.
 # Matches win()-ish function names. Alternatives are kept specific enough not to fire
 # on common libc/runtime names (e.g. bare "cat" would match "relo*cat*e").
