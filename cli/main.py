@@ -57,6 +57,33 @@ def analyze(
 
 
 @app.command()
+def eval(
+    keep: bool = typer.Option(
+        False, "--keep", help="Keep the compiled corpus binaries instead of a temp dir."
+    ),
+) -> None:
+    """Build the labeled corpus, classify each binary, and print precision/recall
+    plus the confusion matrix (Phase 2 eval harness)."""
+    import tempfile
+    from pathlib import Path
+
+    from core.eval import format_report, run_eval
+
+    out_dir = Path(tempfile.mkdtemp(prefix="binexplain-eval-"))
+    try:
+        run = run_eval(out_dir)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    if run.compile_failures:
+        console.print(f"[yellow]compile failures: {', '.join(run.compile_failures)}[/yellow]")
+    console.print(format_report(run.metrics))
+    if keep:
+        console.print(f"\n[dim]corpus kept in {out_dir}[/dim]")
+
+
+@app.command()
 def version() -> None:
     """Print the version."""
     console.print("binexplain 0.0.1")
