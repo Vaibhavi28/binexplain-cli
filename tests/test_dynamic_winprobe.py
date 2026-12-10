@@ -90,6 +90,31 @@ def test_redirect_captures_flag_and_flags_crash(winbin):
     assert by_name["crasher"].prints_flag is False
 
 
+@pytest.fixture(scope="module")
+def winbin_pie(tmp_path_factory):
+    if shutil.which("gcc") is None:
+        pytest.skip("gcc not available")
+    tmp = tmp_path_factory.mktemp("winprobe_pie")
+    p = _compile(tmp, "winbin_pie", _WINBIN, ["-fstack-protector", "-pie", "-fPIE", "-w"])
+    if p is None:
+        pytest.skip("could not compile PIE winbin fixture")
+    return str(p)
+
+
+@requires_gcc
+@requires_gdb
+def test_redirect_works_under_pie(winbin_pie):
+    # Regression: a PIE link-time vaddr is unmapped at runtime, so the redirect must
+    # target the symbol NAME (gdb relocates it), not the raw address.
+    report = run_recon(winbin_pie)
+    assert report.file.pie is True
+    probes = probe_win_functions(winbin_pie, report, max_probes=10)
+    leak = next(p for p in probes if p.name == "leak_flag")
+    assert leak.probed and not leak.crashed
+    assert leak.prints_flag is True
+    assert "flag{dynamic_probe_works}" in leak.captured
+
+
 @requires_gcc
 @requires_gdb
 def test_no_false_flag_on_boring_function(winbin):

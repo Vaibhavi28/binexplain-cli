@@ -60,6 +60,12 @@ _FLAG_OUT_RE = re.compile(r"[A-Za-z0-9_]{1,24}\{[^}\r\n]{1,256}\}")
 
 _CAPTURE_CAP = 8 * 1024
 
+# A plain C identifier gdb can resolve by name. Using the NAME (not a raw address) is
+# what makes redirect probing correct under PIE: gdb relocates the symbol to its real
+# runtime address, whereas a link-time vaddr (e.g. 0x11a9) is unmapped once the loader
+# picks a base. A raw numeric target is only safe for non-PIE binaries.
+_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
 
 def score_function(name: str, *, is_win_candidate: bool) -> tuple[float, list[str]]:
     """Leak-likelihood score for one function name, with the reasons that fired."""
@@ -102,6 +108,19 @@ def _parse_signal(out: str) -> str | None:
     return m.group(1) if m else None
 
 
+def _call_target(probe: WinProbe, *, is_pie: bool) -> str | None:
+    """The gdb expression to redirect into, or None if we cannot do so safely.
+
+    Prefer the symbol NAME (PIE-correct — gdb relocates it); fall back to the raw
+    address only for non-PIE, where link-time == runtime.
+    """
+    if _IDENT_RE.match(probe.name):
+        return probe.name
+    if not is_pie and probe.vaddr is not None:
+        return hex(probe.vaddr)
+    return None
+
+
 def _probe_one(
     path: str,
     probe: WinProbe,
@@ -110,15 +129,20 @@ def _probe_one(
     out_dir: str,
     timeout: float,
     limits: SandboxLimits,
+    is_pie: bool,
 ) -> None:
     """Redirect execution into one function under gdb; fill ``probe`` in place."""
+    target = _call_target(probe, is_pie=is_pie)
+    if target is None:
+        probe.note = "cannot redirect: PIE binary with a non-identifier symbol name"
+        return
     out_path = os.path.join(out_dir, f"out_{probe.vaddr:x}.bin")
     open(out_path, "wb").close()
     commands = [
         "break main",
         f"run > {out_path} < {stdin_path}",
         'printf "BX_ANCHOR\\n"',
-        f"call ((void(*)()) {hex(probe.vaddr)})()",
+        f"call ((void(*)()) {target})()",
         # Flush the inferior's stdio so block-buffered output (no trailing flush, the
         # common case when stdout is a file not a tty) is captured, not lost. Best
         # effort: if the call crashed or fflush is unresolvable, gdb skips it and moves on.
@@ -188,6 +212,7 @@ def probe_win_functions(
             p.note = "gdb unavailable — cannot redirect-probe"
         return ranked
 
+    is_pie = bool(report.file.pie) if report.file else False
     with tempfile.TemporaryDirectory(prefix="binexplain-probe-") as tmp:
         stdin_path = os.path.join(tmp, "stdin.bin")
         with open(stdin_path, "wb") as fh:
@@ -196,7 +221,13 @@ def probe_win_functions(
             if probe.vaddr is None:
                 continue
             _probe_one(
-                path, probe, stdin_path=stdin_path, out_dir=tmp, timeout=timeout, limits=limits
+                path,
+                probe,
+                stdin_path=stdin_path,
+                out_dir=tmp,
+                timeout=timeout,
+                limits=limits,
+                is_pie=is_pie,
             )
     for probe in ranked[max_probes:]:
         probe.note = "not probed (outside top-ranked set)"
