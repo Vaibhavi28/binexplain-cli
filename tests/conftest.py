@@ -10,6 +10,7 @@ Engine-dependent tests are skipped cleanly when no rizin backend is installed.
 
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import subprocess
 from pathlib import Path
@@ -26,6 +27,9 @@ requires_engine = pytest.mark.skipif(
 )
 requires_gcc = pytest.mark.skipif(shutil.which("gcc") is None, reason="gcc not available")
 requires_gdb = pytest.mark.skipif(shutil.which("gdb") is None, reason="gdb not available")
+requires_angr = pytest.mark.skipif(
+    importlib.util.find_spec("angr") is None, reason="angr not installed"
+)
 
 # A deliberately vulnerable program: unbounded strcpy() of scanf("%s") input into a
 # small buffer, plus a win() that pops a shell. The canonical ret2win teaching shape.
