@@ -42,8 +42,14 @@ class DynamicOptions:
 def _leak_targets(report: ReconReport, probes) -> list[tuple[int, str | None]]:
     """Pick addresses worth a symbolic reachability search, best first.
 
-    Priority: functions a redirect probe showed actually print a flag, then the
-    highest-scored leak candidates, then the static ret2win candidates. Deduped.
+    The useful question is "can an *input* drive control flow into the thing that
+    hands us the win?" — so we aim at the highest-value sinks only, not at every
+    function that happens to run anyway:
+
+    * if a redirect probe *proved* a function prints a flag, search only those — the
+      answer "reachable with input X" or "not reachable, you must hijack" is maximally
+      informative;
+    * otherwise fall back to the ranked leak candidates (and static ret2win names).
     """
     targets: list[tuple[int, str | None]] = []
     seen: set[int] = set()
@@ -53,16 +59,16 @@ def _leak_targets(report: ReconReport, probes) -> list[tuple[int, str | None]]:
             seen.add(addr)
             targets.append((addr, name))
 
-    for p in probes:
-        if p.prints_flag and p.vaddr is not None:
+    confirmed = [p for p in probes if p.prints_flag and p.vaddr is not None]
+    if confirmed:
+        for p in confirmed:
             add(p.vaddr, p.name)
-    for p in probes:
-        if p.leak_score > 0 and p.vaddr is not None:
+        return targets
+
+    ranked = probes or enumerate_functions(report)
+    for p in sorted(ranked, key=lambda x: -x.leak_score):
+        if p.leak_score > 0:
             add(p.vaddr, p.name)
-    if not probes:  # no gdb to probe — fall back to the static ranking
-        for p in enumerate_functions(report):
-            if p.leak_score > 0:
-                add(p.vaddr, p.name)
     for s in report.win_candidates:
         add(s.vaddr, s.name)
     return targets
