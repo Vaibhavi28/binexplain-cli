@@ -12,6 +12,7 @@ from rich.table import Table
 from rich.text import Text
 
 from core.archetypes import ClassificationResult
+from core.dynamic import DynamicReport
 from core.recon import ReconReport
 
 _FACT = "[dim]\\[FACT][/dim]"
@@ -228,3 +229,155 @@ def render_classification(result: ClassificationResult, console: Console) -> Non
 
     for note in result.notes:
         console.print(f"[dim]• {note}[/dim]")
+
+
+_RUNTIME = "[dim]\\[RUNTIME FACT][/dim]"
+
+
+def _snippet(text: str, truncated: bool, limit: int = 200) -> str:
+    s = text.replace("\n", "\\n")
+    if len(s) > limit:
+        s = s[:limit] + "…"
+    elif truncated:
+        s += "…"
+    return s
+
+
+def render_dynamic(report: DynamicReport, console: Console) -> None:
+    """Render the Phase 3 dynamic report. Runtime observations are facts; the
+    win-function ranking is a hypothesis (confidence lives in the scores)."""
+    c = report.capabilities
+    caps = Table.grid(padding=(0, 2))
+    caps.add_column(style="bold cyan")
+    caps.add_column()
+
+    def _cap(ok: bool, detail: str | None) -> str:
+        mark = "[green]✓[/green]" if ok else "[red]✗[/red]"
+        return f"{mark} [dim]{detail or ''}[/dim]"
+
+    caps.add_row("gdb", _cap(c.gdb, c.gdb_detail))
+    caps.add_row("ptrace", _cap(c.ptrace, c.ptrace_detail))
+    caps.add_row("ASLR-off", _cap(c.aslr_off, c.aslr_off_detail))
+    caps.add_row("angr", _cap(c.angr, c.angr_detail))
+    console.print(
+        Panel(caps, title=f"dynamic capabilities {_RUNTIME}", title_align="left")
+    )
+
+    _render_baseline(report, console)
+    _render_crash(report, console)
+    _render_win_probes(report, console)
+    _render_leak(report, console)
+
+    for note in report.notes:
+        console.print(f"[dim]• {note}[/dim]")
+
+
+def _render_baseline(report: DynamicReport, console: Console) -> None:
+    o = report.baseline
+    if o is None:
+        return
+    if o.timed_out:
+        state = Text("timed out (killed)", style="yellow bold")
+    elif o.crashed:
+        state = Text(f"crashed: {o.signal_name}", style="red bold")
+    elif o.signal is not None:
+        state = Text(f"signalled: {o.signal_name}", style="yellow")
+    else:
+        state = Text(f"exited {o.exit_code}", style="green")
+    t = Table.grid(padding=(0, 2))
+    t.add_column(style="bold")
+    t.add_column()
+    t.add_row("result", state)
+    t.add_row("aslr", "off" if o.aslr_off else "[yellow]on (addresses vary)[/yellow]")
+    if o.duration_s is not None:
+        t.add_row("time", f"{o.duration_s:g}s")
+    if o.stdout:
+        t.add_row("stdout", _snippet(o.stdout, o.stdout_truncated))
+    if o.stderr:
+        t.add_row("stderr", f"[dim]{_snippet(o.stderr, o.stderr_truncated)}[/dim]")
+    console.print(Panel(t, title=f"baseline run {_RUNTIME}", title_align="left"))
+
+
+def _render_crash(report: DynamicReport, console: Console) -> None:
+    ct = report.crash
+    if ct is None:
+        return
+    lines = [f"signal: [red bold]{ct.signal_name}[/red bold]"]
+    if ct.control_hijack:
+        lines.append(
+            f"[red bold]CONTROL-FLOW HIJACK[/red bold] — PC redirected to "
+            f"{_hex(ct.fault_pc)} (unmapped). RIP is attacker-controlled."
+        )
+    else:
+        lines.append(f"faulting PC: {_hex(ct.fault_pc)}  accessing {_hex(ct.fault_addr)}")
+    if ct.disasm_at_pc:
+        lines.append(f"at PC: [white]{ct.disasm_at_pc}[/white]")
+    if ct.registers:
+        regs = "  ".join(f"{k}={_hex(v)}" for k, v in ct.registers.items())
+        lines.append(f"[dim]{regs}[/dim]")
+    console.print(
+        Panel("\n".join(lines), title=f"crash trace {_RUNTIME}", style="red", title_align="left")
+    )
+
+
+def _render_win_probes(report: DynamicReport, console: Console) -> None:
+    probes = report.win_probes
+    if not probes:
+        return
+    any_probed = any(p.probed for p in probes)
+    title = (
+        "win-function probes [dim]\\[ranking=HYPOTHESIS, captured/crash=RUNTIME FACT][/dim]"
+        if any_probed
+        else "win-function ranking [dim]\\[HYPOTHESIS — not probed][/dim]"
+    )
+    t = Table(title=title, title_justify="left")
+    t.add_column("#", style="dim")
+    t.add_column("function", style="green bold")
+    t.add_column("vaddr", style="cyan")
+    t.add_column("score", justify="right")
+    t.add_column("redirect")
+    t.add_column("captured")
+    shown = [p for p in probes if p.probed or p.leak_score > 0][:12]
+    for i, p in enumerate(shown, 1):
+        if p.prints_flag:
+            redirect = Text("PRINTS FLAG", style="green bold")
+        elif p.crashed:
+            redirect = Text(f"crashed {p.signal_name or ''}".strip(), style="red")
+        elif p.probed:
+            redirect = Text("ran", style="dim")
+        else:
+            redirect = Text(p.note or "—", style="dim")
+        cap = _snippet(p.captured, p.captured_truncated, 60) if p.captured else ""
+        cap_style = "green" if p.prints_flag else "white"
+        t.add_row(
+            str(i), p.name, _hex(p.vaddr), f"{p.leak_score:g}", redirect,
+            Text(cap, style=cap_style),
+        )
+    console.print(t)
+    extra = len(probes) - len(shown)
+    if extra > 0:
+        console.print(f"[dim]+ {extra} more function entries (lower rank)[/dim]")
+
+
+def _render_leak(report: DynamicReport, console: Console) -> None:
+    lk = report.leak
+    if lk is None:
+        return
+    style = {"found": "green", "timeout": "yellow", "error": "red"}.get(lk.status, "dim")
+    lines = [f"status: [{style} bold]{lk.status}[/{style} bold] — [dim]{lk.detail or ''}[/dim]"]
+    if lk.target is not None:
+        lines.append(f"target: {lk.target_name or '?'} @ {_hex(lk.target)}")
+    if lk.status == "found" and lk.stdin_printable is not None:
+        lines.append(f"reaching stdin: [white]{lk.stdin_printable}[/white]")
+        if lk.stdin_hex:
+            ell = "…" if len(lk.stdin_hex) > 120 else ""
+            lines.append(f"[dim]hex: {lk.stdin_hex[:120]}{ell}[/dim]")
+    if lk.elapsed_s is not None:
+        lines.append(f"[dim]{lk.elapsed_s:g}s / {lk.timeout_s:g}s budget[/dim]")
+    console.print(
+        Panel(
+            "\n".join(lines),
+            title="symbolic leak-finder [dim]\\[angr][/dim]",
+            title_align="left",
+        )
+    )

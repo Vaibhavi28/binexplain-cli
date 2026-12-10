@@ -57,6 +57,66 @@ def analyze(
 
 
 @app.command()
+def dynamic(
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="Path to the target binary (it WILL be run)."
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit structured JSON instead of a human view."
+    ),
+    probe: bool = typer.Option(
+        True, "--probe/--no-probe", help="Redirect-probe win-function candidates under gdb."
+    ),
+    symbolic: bool = typer.Option(
+        False, "--symbolic", help="Run the angr leak-finder (opt-in; slow; hard timeout)."
+    ),
+    stdin_file: Path = typer.Option(
+        None, "--stdin", exists=True, readable=True, help="Feed this file to the target's stdin."
+    ),
+    aslr: bool = typer.Option(
+        False, "--aslr/--no-aslr", help="Keep ASLR on (default: off, for reproducible addresses)."
+    ),
+    timeout: float = typer.Option(
+        5.0, "--timeout", help="Per-run / per-probe wall-clock seconds."
+    ),
+    symbolic_timeout: float = typer.Option(
+        60.0, "--symbolic-timeout", help="Hard wall-clock bound for the angr search."
+    ),
+    max_probes: int = typer.Option(
+        10, "--max-probes", help="How many top-ranked functions to probe."
+    ),
+) -> None:
+    """Phase 3 dynamic analysis: EXECUTE the binary in a sandbox, trace a crash, probe
+    win-function candidates by redirecting execution into them, and (opt-in) run the
+    symbolic leak-finder. Out of the static hot path — this runs the target."""
+    from core.dynamic import DynamicOptions, run_dynamic
+    from core.recon import run_recon
+
+    report = run_recon(str(binary))
+    stdin_data = stdin_file.read_bytes() if stdin_file is not None else b""
+    result = run_dynamic(
+        str(binary),
+        report,
+        DynamicOptions(
+            probe=probe,
+            symbolic=symbolic,
+            stdin_data=stdin_data,
+            aslr_off=not aslr,
+            run_timeout_s=timeout,
+            symbolic_timeout_s=symbolic_timeout,
+            max_probes=max_probes,
+        ),
+    )
+
+    if as_json:
+        console.print_json(data=dataclasses.asdict(result))
+    else:
+        from cli.render import render_dynamic
+
+        render_dynamic(result, console)
+
+
+@app.command()
 def eval(
     keep: bool = typer.Option(
         False, "--keep", help="Keep the compiled corpus binaries instead of a temp dir."

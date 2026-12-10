@@ -51,3 +51,21 @@ def test_analyze_json_on_real_binary() -> None:
     data = json.loads(result.stdout)
     # protections block exists; nx is a known checksec key
     assert "nx" in data["protections"]
+
+
+def test_dynamic_rejects_missing_file() -> None:
+    result = runner.invoke(app, ["dynamic", "/no/such/binary"])
+    assert result.exit_code != 0
+
+
+@requires_engine
+def test_dynamic_json_is_valid_and_total() -> None:
+    # /bin/true exits cleanly; the dynamic report must be valid JSON with the
+    # capability block and a baseline run, even with probing off.
+    result = runner.invoke(app, ["dynamic", "--json", "--no-probe", "/bin/true"])
+    assert result.exit_code == 0
+    data = json.loads(result.stdout)
+    assert data["schema_version"] == 1
+    assert data["ran"] is True
+    assert "capabilities" in data and "gdb" in data["capabilities"]
+    assert data["baseline"]["exit_code"] == 0
