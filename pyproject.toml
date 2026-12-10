@@ -11,11 +11,11 @@ dependencies = [
 ]
 
 # Heavy analysis engines — install when the phase needs them, not up front.
-# Phase 0 recon leans on the `rizin` system package + r2pipe.
+# Phase 0 recon leans on the `rizin` system package + the rzpipe binding.
 # pip install -e ".[analysis]"
 [project.optional-dependencies]
 analysis = [
-    "r2pipe>=1.8",
+    "rzpipe>=0.4",
     "capstone>=5.0",
     "ropgadget>=7.5",
     "pwntools>=4.13",
@@ -38,3 +38,31 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
 packages = ["core", "cli"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+# Security (S) rules are on: the engine parses UNTRUSTED binaries, so subprocess
+# hygiene matters (the rz-bin backend carries explicit `# noqa: S603` for its
+# fixed-argv, no-shell call).
+select = ["E", "F", "W", "I", "B", "S", "RUF", "UP", "C4"]
+ignore = [
+    # The recon engine's contract (core/engines/base.py) is that every query
+    # swallows its own failure and degrades to an empty result; blind-except and
+    # try/except/pass are that contract, not an oversight.
+    "BLE001",
+    "S110",
+    # Typer's API requires typer.Argument()/Option() calls in parameter defaults.
+    "B008",
+    # __all__ is ordered public-entrypoints-first by intent, not alphabetically.
+    "RUF022",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests run trusted, locally compiled fixtures and assert freely.
+"tests/**" = ["S101", "S603", "S607"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -8,6 +8,8 @@ from typer.testing import CliRunner
 
 from cli.main import app
 
+from .conftest import requires_engine
+
 runner = CliRunner()
 
 
@@ -42,6 +44,7 @@ def test_analyze_json_on_fake_elf_is_valid(tmp_path) -> None:
     assert data["schema_version"] == 1
 
 
+@requires_engine
 def test_analyze_json_on_real_binary() -> None:
     result = runner.invoke(app, ["analyze", "--json", "/bin/ls"])
     assert result.exit_code == 0

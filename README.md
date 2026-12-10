@@ -4,7 +4,7 @@ A fast CTF binary-exploitation analysis workbench for the terminal — the comma
 
 Where the web version is a patient learning tool, the CLI is built for **speed under a CTF clock**: point it at a binary, get everything known about it instantly, get pointed at the exploit.
 
-> Status: Phase 0 (scaffold). Recon engine in progress. See `CLAUDE.md` for design principles and the build plan.
+> Status: Phase 0 complete — the static recon engine (facts, checksec, dangerous imports, strings, symbols, sections, ROP gadgets, input-reader call-site disasm) with `--json`, graceful degradation on any input, and a green test suite. See `CLAUDE.md` for design principles and the build plan.
 
 ## Design in one line
 
@@ -12,12 +12,23 @@ Stand on existing engines (rizin, angr, pwntools), add the intelligence layer on
 
 ## Dev setup (Linux)
 
+The recon engine wraps **rizin**. The provided dev container installs it
+reproducibly (rizin is not in the Ubuntu 24.04 apt repos), so the simplest path is to
+open the repo in the container and let `.devcontainer/post-create.sh` provision
+everything.
+
+Manual setup:
+
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-# Phase 0 recon also needs the rizin system package + analysis extras:
-#   sudo apt install rizin        # or build from source
-#   pip install -e ".[analysis]"
+
+# Phase 0 recon needs rizin on PATH plus the rzpipe binding:
+bash .devcontainer/install-rizin.sh   # installs the official static release to /opt/rizin
+pip install rzpipe
+# (later phases: pip install -e ".[analysis]" for capstone/pwntools/ropgadget)
+
+rizin -v        # sanity check
 pytest
 binexplain version
 ```
