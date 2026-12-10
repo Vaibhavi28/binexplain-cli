@@ -69,3 +69,15 @@ def test_dynamic_json_is_valid_and_total() -> None:
     assert data["ran"] is True
     assert "capabilities" in data and "gdb" in data["capabilities"]
     assert data["baseline"]["exit_code"] == 0
+
+
+def test_autopwn_rejects_missing_file() -> None:
+    result = runner.invoke(app, ["autopwn", "/no/such/binary"])
+    assert result.exit_code != 0
+
+
+def test_autopwn_bad_remote_spec_errors(tmp_path) -> None:
+    f = tmp_path / "x"
+    f.write_bytes(b"\x7fELF not really")
+    result = runner.invoke(app, ["autopwn", str(f), "--remote", "notaport"])
+    assert result.exit_code != 0

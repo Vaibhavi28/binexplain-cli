@@ -144,6 +144,69 @@ def eval(
 
 
 @app.command()
+def autopwn(
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="The target binary (local copy, for recon)."
+    ),
+    remote: str = typer.Option(
+        None, "--remote", help="Fire at a remote service instead of locally: host:port."
+    ),
+    script_only: bool = typer.Option(
+        False, "--script-only", help="Generate the exploit/scaffold script but do not fire it."
+    ),
+    libc: Path = typer.Option(
+        None, "--libc", exists=True, help="libc ELF for leak resolution (remote ret2libc)."
+    ),
+    flag_cmd: str = typer.Option(
+        "cat flag.txt flag /flag.txt /flag 2>/dev/null",
+        "--flag-cmd",
+        help="Shell command run on a popped shell to grab the flag.",
+    ),
+    output: Path = typer.Option(
+        None, "--output", "-o", help="Write the generated pwntools script to this path."
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the result as JSON."),
+) -> None:
+    """Phase 5 exploitation assist: for a bounded class (ret2win, textbook ret2libc,
+    simple format-string GOT overwrite, plain ROP) auto-build a pwntools exploit, fire
+    it, and capture the flag. For anything else, emit a runnable scaffold and the
+    primitive. EXECUTES the target locally unless --remote or --script-only."""
+    import dataclasses as _dc
+
+    from core.exploit import AutopwnOptions, Target, parse_remote, run_autopwn
+
+    if remote is not None:
+        try:
+            host, port = parse_remote(remote)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(code=1) from exc
+        target = Target.remote(host, port)
+    else:
+        target = Target.local(str(binary))
+
+    result = run_autopwn(
+        str(binary),
+        target,
+        AutopwnOptions(
+            fire=not script_only,
+            libc_path=str(libc) if libc is not None else None,
+            flag_cmd=flag_cmd,
+        ),
+    )
+
+    if output is not None:
+        output.write_text(result.script)
+
+    if as_json:
+        console.print_json(data=_dc.asdict(result))
+    else:
+        from cli.render import render_exploit
+
+        render_exploit(result, console, script_path=str(output) if output else None)
+
+
+@app.command()
 def version() -> None:
     """Print the version."""
     console.print("binexplain 0.0.1")

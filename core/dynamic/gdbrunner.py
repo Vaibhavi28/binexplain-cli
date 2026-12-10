@@ -88,14 +88,14 @@ def run_gdb(
                 env=env,
                 preexec_fn=_make_preexec(limits),
                 close_fds=True,
-                text=True,
-            )
+            )  # binary pipe: the inferior can print arbitrary non-UTF-8 bytes onto this
         except OSError as exc:
             return GdbRun(ran=False, timed_out=False, output="", detail=f"gdb failed: {exc}")
 
         timed_out = False
+        raw = b""
         try:
-            out, _ = proc.communicate(timeout=timeout)
+            raw, _ = proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
             try:
@@ -103,8 +103,11 @@ def run_gdb(
             except (ProcessLookupError, PermissionError):
                 proc.kill()
             try:
-                out, _ = proc.communicate(timeout=5)
+                raw, _ = proc.communicate(timeout=5)
             except subprocess.TimeoutExpired:
-                out = ""
+                raw = b""
 
-    return GdbRun(ran=True, timed_out=timed_out, output=out or "")
+    # Decode defensively: inferior stdout is mixed into this stream and may carry raw
+    # payload bytes, so never let a stray byte raise (it broke the tracer otherwise).
+    out = (raw or b"").decode("utf-8", "replace")
+    return GdbRun(ran=True, timed_out=timed_out, output=out)
