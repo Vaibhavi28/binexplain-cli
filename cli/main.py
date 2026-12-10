@@ -1,12 +1,13 @@
 """BinExplain CLI entry point.
 
-Phase 0 stub. The `analyze` command is where the recon engine will hang off of.
-Right now it only proves the plumbing works end to end: `binexplain analyze ./chal`
-runs, resolves the path, and prints a placeholder. Real recon lands in core/recon/.
+The `analyze` command runs Phase 0 static recon (core.recon) and renders dense facts —
+a human view, or `--json` for tooling. Heavy imports are function-local so `version`
+stays instant and importing this module never pulls in the analysis engines.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 import typer
@@ -22,16 +23,32 @@ console = Console()
 
 @app.command()
 def analyze(
-    binary: Path = typer.Argument(..., exists=True, readable=True, help="Path to the target binary."),
-    as_json: bool = typer.Option(False, "--json", help="Emit structured JSON instead of a human view."),
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="Path to the target binary."
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit structured JSON instead of a human view."
+    ),
+    gadgets: bool = typer.Option(
+        False, "--gadgets", "-G", help="Enumerate ALL ROP gadgets (slower; off by default)."
+    ),
+    disasm: bool = typer.Option(
+        True, "--disasm/--no-disasm", help="Auto-disassemble input-reader call sites."
+    ),
 ) -> None:
-    """Run static recon on a binary (Phase 0: not yet implemented)."""
-    # TODO(phase-0): call core.recon on `binary` and render facts (checksec,
-    # imports, strings, symbols, gadgets). Keep it deterministic and instant.
+    """Run static recon on a binary: facts about format, protections, imports,
+    strings, symbols, sections, ROP gadgets, and input-reader call sites.
+    Deterministic and instant."""
+    from core.recon import ReconOptions, run_recon
+
+    report = run_recon(str(binary), ReconOptions(full_gadgets=gadgets, disasm=disasm))
+
     if as_json:
-        console.print_json(data={"binary": str(binary), "status": "not_implemented"})
+        console.print_json(data=dataclasses.asdict(report))
     else:
-        console.print(f"[bold]{binary}[/bold]: recon engine not implemented yet (Phase 0).")
+        from cli.render import render_report
+
+        render_report(report, console)
 
 
 @app.command()
