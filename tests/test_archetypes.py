@@ -116,7 +116,27 @@ def test_ret2libc_promoted_with_system_and_binsh():
     assert libc.confidence == "high"
 
 
-def test_plain_rop_on_static_nx_with_syscall():
+def test_plain_rop_with_arg_gadgets_outranks_srop():
+    # arg-setup gadgets (pop rdi) make a clean execve chain feasible → plain ROP,
+    # promoted to HIGH and ranked above SROP.
+    r = _report(
+        nx=True,
+        linking="static",
+        imports=[{"name": "read", "plt": 0x401050, "category": "overflow"}],
+        gadgets=[
+            {"vaddr": 0x401200, "insns": "syscall", "kind": "syscall"},
+            {"vaddr": 0x401210, "insns": "pop rax ; ret", "kind": "pop_rax"},
+            {"vaddr": 0x401220, "insns": "pop rdi ; ret", "kind": "pop_rdi"},
+        ],
+    )
+    result = classify(r)
+    rop = _by_name(result, "rop")
+    assert rop is not None and rop.confidence == "high"
+    assert result.candidates[0].archetype == "rop"
+
+
+def test_srop_outranks_rop_without_arg_gadgets():
+    # no pop rdi → ROP can't set execve args → SROP is the preferred reading.
     r = _report(
         nx=True,
         linking="static",
@@ -127,10 +147,7 @@ def test_plain_rop_on_static_nx_with_syscall():
         ],
     )
     result = classify(r)
-    rop = _by_name(result, "rop")
-    assert rop is not None
-    # static_linking is a promote_if → MEDIUM bumps to HIGH
-    assert rop.confidence == "high"
+    assert result.candidates[0].archetype == "srop"
 
 
 def test_format_string_needs_format_and_reader():

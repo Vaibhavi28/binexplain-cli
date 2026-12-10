@@ -111,9 +111,17 @@ def _input_reader(report: ReconReport) -> Evidence | None:
 # --- ret2win ------------------------------------------------------------------
 
 
+# Phase 0's win() heuristic also flags the *vulnerable* function (names like "vuln",
+# "target") as a hint. For ret2win we want a function that HANDS you code exec / the
+# flag, not the one that contains the bug — so exclude those hint names here.
+_NON_WIN = ("vuln", "target")
+
+
 @signal("win_function")
 def _win_function(report: ReconReport) -> Evidence | None:
     for s in report.win_candidates:
+        if any(tok in s.name.lower() for tok in _NON_WIN):
+            continue
         return Evidence("win_function", f"{s.name}() at {_hex(s.vaddr)}", addr=s.vaddr)
     return None
 
@@ -243,6 +251,16 @@ def _leak_primitive(report: ReconReport) -> Evidence | None:
             f"{imp.name}() can disclose memory (plt {_hex(imp.plt)})",
             addr=imp.plt,
         )
+    return None
+
+
+@signal("libc_callable")
+def _libc_callable(report: ReconReport) -> Evidence | None:
+    # ret2libc needs a way to actually reach a libc routine: either a useful function
+    # is already imported (exec), or an output primitive exists to leak libc first.
+    ev = _exec_import(report) or _leak_primitive(report)
+    if ev is not None:
+        return Evidence("libc_callable", f"libc reachable — {ev.detail}", addr=ev.addr)
     return None
 
 

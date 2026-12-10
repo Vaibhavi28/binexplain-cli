@@ -92,7 +92,7 @@ BUILTIN_SPECS: list[ArchetypeSpec] = [
         priority=70,
         title="ret2libc / ret2system",
         summary="return into libc (system('/bin/sh') or a one-gadget) via the dynamic linker",
-        required=("overflow_vector", "dynamic_linking", "nx_enabled"),
+        required=("overflow_vector", "dynamic_linking", "nx_enabled", "libc_callable"),
         base_conf=Confidence.MEDIUM,
         supporting=("exec_import", "bin_sh_string", "pop_rdi_gadget", "leak_primitive"),
         negating=("nx_disabled", "static_linking"),
@@ -111,7 +111,9 @@ BUILTIN_SPECS: list[ArchetypeSpec] = [
         required=("overflow_vector", "nx_enabled", "syscall_gadget"),
         base_conf=Confidence.MEDIUM,
         supporting=("static_linking", "pop_rax_gadget", "pop_rdi_gadget"),
-        promote_if=("static_linking",),
+        # arg-setup gadgets (pop rdi/rsi/rdx) make a clean execve chain feasible —
+        # that is what distinguishes plain ROP from the register-starved SROP case.
+        promote_if=("pop_rdi_gadget",),
         negating=("nx_disabled",),
         unknowns=(
             "full chain layout and a writable scratch buffer for \"/bin/sh\"",
@@ -150,7 +152,9 @@ BUILTIN_SPECS: list[ArchetypeSpec] = [
     ),
     ArchetypeSpec(
         name="srop",
-        priority=50,
+        # ranked above plain ROP (60) so that when arg-setup gadgets are ABSENT — the
+        # register-starved case where ROP can't build execve — SROP wins the tie.
+        priority=65,
         title="SROP",
         summary="overflow into a forged sigcontext and sigreturn to control every register",
         required=("overflow_vector", "syscall_gadget"),
