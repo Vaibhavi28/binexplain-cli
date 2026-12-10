@@ -119,6 +119,10 @@ def _probe_one(
         f"run > {out_path} < {stdin_path}",
         'printf "BX_ANCHOR\\n"',
         f"call ((void(*)()) {hex(probe.vaddr)})()",
+        # Flush the inferior's stdio so block-buffered output (no trailing flush, the
+        # common case when stdout is a file not a tty) is captured, not lost. Best
+        # effort: if the call crashed or fflush is unresolvable, gdb skips it and moves on.
+        "call (int) fflush(0)",
         'printf "BX_POSTCALL\\n"',
     ]
     run = run_gdb(path, commands, timeout=timeout, disable_aslr=True, limits=limits)
