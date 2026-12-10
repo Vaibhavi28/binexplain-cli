@@ -31,7 +31,12 @@ int main(void){ for(;;) pause(); return 0; }
 _ECHOER = r"""
 #include <unistd.h>
 #include <stdio.h>
-int main(void){ char b[64]; ssize_t n = read(0, b, sizeof b - 1); if (n>0){ b[n]=0; printf("got:%s", b);} return 0; }
+int main(void){
+    char b[64];
+    ssize_t n = read(0, b, sizeof b - 1);
+    if (n > 0) { b[n] = 0; printf("got:%s", b); }
+    return 0;
+}
 """
 
 _SPEWER = r"""
