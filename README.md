@@ -4,10 +4,11 @@ A fast CTF binary-exploitation analysis workbench for the terminal — the comma
 
 Where the web version is a patient learning tool, the CLI is built for **speed under a CTF clock**: point it at a binary, get everything known about it instantly, get pointed at the exploit.
 
-> Status: Phases 0–2 complete.
+> Status: Phases 0–3 complete.
 > - **Phase 0** — static recon engine (facts, checksec, dangerous imports, strings, symbols, sections, ROP gadgets, input-reader call-site disasm), `--json`, graceful degradation on any input.
 > - **Phase 1** — declarative archetype classification: a ranked set of exploit hypotheses (ret2win, ret2shellcode, ret2libc, plain ROP, format-string, ret2dlresolve, SROP, canary-leak), each with evidence, a confidence tier, and explicit unknowns. Heap family is flag-only.
 > - **Phase 2** — eval harness: a labeled corpus with per-label precision/recall and a confusion matrix (`binexplain eval`).
+> - **Phase 3** — dynamic analysis (`binexplain dynamic`): the CLI *executes* the target in a sandbox (the web product never does). Sandboxed baseline run + gdb crash trace (control-flow-hijack vs data fault), **win-function redirect probing** (rank real function entries by leak-likelihood, redirect execution into them under gdb, capture stdout + a crashed? flag per function), and an opt-in **angr leak-finder** (`--symbolic`) under a hard timeout with a graceful fallback. See `AUTORUN_NOTES.md` for the Codespaces capability check.
 >
 > See `CLAUDE.md` for design principles and the build plan.
 
@@ -31,12 +32,30 @@ pip install -e ".[dev]"
 # Phase 0 recon needs rizin on PATH plus the rzpipe binding:
 bash .devcontainer/install-rizin.sh   # installs the official static release to /opt/rizin
 pip install rzpipe
-# (later phases: pip install -e ".[analysis]" for capstone/pwntools/ropgadget)
+
+# Phase 3 dynamic analysis needs gdb on PATH (and setarch for ASLR-off, both standard
+# on Linux). For the win-probe/tracer plus the symbolic leak-finder:
+pip install -e ".[analysis]"          # capstone / pwntools / ropgadget
+pip install -e ".[symbolic]"          # angr (heavy; the leak-finder degrades without it)
 
 rizin -v        # sanity check
 pytest
 binexplain version
 ```
+
+## Usage
+
+```bash
+binexplain analyze ./target            # static recon + ranked exploit hypotheses (instant)
+binexplain analyze ./target --json     # same, machine-readable
+binexplain eval                        # run the labeled eval corpus
+binexplain dynamic ./target            # EXECUTE in a sandbox: run + crash trace + win-probe
+binexplain dynamic ./target --symbolic # also run the angr leak-finder (slow; hard timeout)
+binexplain dynamic ./target --stdin in.bin   # feed in.bin to the target's stdin
+```
+
+`dynamic` runs the binary. It is deliberately a separate command, never part of
+`analyze`, so the static hot path stays instant and side-effect-free.
 
 ## Layout
 
