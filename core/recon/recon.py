@@ -9,6 +9,7 @@ entry explaining the gap (CLAUDE.md principle: works on 100% of inputs).
 from __future__ import annotations
 
 import os
+import stat
 from dataclasses import dataclass
 
 from core.engines.base import EngineUnavailable
@@ -47,6 +48,25 @@ def _file_size(path: str) -> int | None:
         return None
 
 
+def _analyzable_reason(path: str) -> str | None:
+    """Return None if ``path`` is safe to hand to an engine, else why it is not.
+
+    Guards the hot path against inputs that make rizin block forever instead of
+    parsing: a missing path, a non-regular file (FIFO/device/directory), or an
+    unreadable one. rizin opening such a target waits on a pipe that never fills,
+    which would hang ``run_recon`` — so we refuse it here and degrade to a note.
+    """
+    try:
+        st = os.stat(path)
+    except OSError:
+        return "file not found"
+    if not stat.S_ISREG(st.st_mode):
+        return "not a regular file (directory, device, or pipe)"
+    if not os.access(path, os.R_OK):
+        return "file is not readable"
+    return None
+
+
 def _populate_file_facts(file: FileFacts, info: dict) -> None:
     b = info.get("bin", {})
     core = info.get("core", {})
@@ -68,7 +88,7 @@ def _guard(report: ReconReport, label: str, fn):
     """Run one extractor; on failure, degrade to a note instead of crashing."""
     try:
         return fn()
-    except Exception as exc:  # noqa: BLE001 - one bad domain must not sink the report
+    except Exception as exc:  # one bad domain must not sink the report
         report.notes.append(f"{label}: extraction failed ({exc.__class__.__name__}); skipped")
         return None
 
@@ -76,6 +96,12 @@ def _guard(report: ReconReport, label: str, fn):
 def run_recon(path: str, opts: ReconOptions | None = None) -> ReconReport:
     opts = opts or ReconOptions()
     report = ReconReport(file=FileFacts(path=path, size=_file_size(path)))
+
+    unanalyzable = _analyzable_reason(path)
+    if unanalyzable is not None:
+        report.engine = "none"
+        report.notes.append(f"{unanalyzable}; facts limited to file metadata")
+        return report
 
     try:
         with open_engine(path, prefer=opts.prefer_engine) as eng:

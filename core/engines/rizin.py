@@ -49,6 +49,7 @@ class RzPipeEngine:
 
         # -2 silences stderr. No analysis flag => facts stay in the hot path.
         self._rz = rzpipe.open(path, flags=["-2"])
+        self._rop_primed = False
 
     def _cmdj(self, cmd: str, default):
         try:
@@ -76,9 +77,28 @@ class RzPipeEngine:
     def strings(self) -> list:
         return self._cmdj("izj", []) or []  # data sections only (fast, low-noise)
 
+    def _prime_rop(self) -> None:
+        # rizin builds its ROP-gadget cache lazily: the FIRST ROP search on a
+        # fresh session returns null while the cache is populated, and only
+        # later searches see gadgets. Prime once so every real query (curated
+        # patterns or the full dump) is deterministic. The priming result is
+        # discarded; the side effect — a populated cache — is what we want.
+        if self._rop_primed:
+            return
+        try:
+            self._rz.cmdj("/Rj")
+        except Exception:
+            pass
+        self._rop_primed = True
+
     def gadgets(self, pattern: str) -> list:
         # /Rj <pattern> is analysis-free and fast for a specific pattern.
-        return self._cmdj(f"/Rj {pattern}", []) or []
+        # An empty pattern means "enumerate all": it must be the bare "/Rj"
+        # command — "/Rj " (trailing space) is a malformed filter that rizin
+        # answers with null, yielding zero gadgets.
+        self._prime_rop()
+        cmd = f"/Rj {pattern}".rstrip()
+        return self._cmdj(cmd, []) or []
 
     def close(self) -> None:
         try:
