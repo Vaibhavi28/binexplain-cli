@@ -9,6 +9,7 @@ Where the web version is a patient learning tool, the CLI is built for **speed u
 > - **Phase 1** — declarative archetype classification: a ranked set of exploit hypotheses (ret2win, ret2shellcode, ret2libc, plain ROP, format-string, ret2dlresolve, SROP, canary-leak), each with evidence, a confidence tier, and explicit unknowns. Heap family is flag-only.
 > - **Phase 2** — eval harness: a labeled corpus with per-label precision/recall and a confusion matrix (`binexplain eval`).
 > - **Phase 3** — dynamic analysis (`binexplain dynamic`): the CLI *executes* the target in a sandbox (the web product never does). Sandboxed baseline run + gdb crash trace (control-flow-hijack vs data fault), **win-function redirect probing** (rank real function entries by leak-likelihood, redirect execution into them under gdb, capture stdout + a crashed? flag per function), and an opt-in **angr leak-finder** (`--symbolic`) under a hard timeout with a graceful fallback. See `AUTORUN_NOTES.md` for the Codespaces capability check.
+> - **Phase 5** — exploitation assist / autopwn (`binexplain autopwn`): for the bounded classes (**ret2win, textbook ret2libc, simple format-string GOT overwrite, plain ROP**) it auto-builds a pwntools exploit, fires it, and captures the flag — offset via cyclic-pattern crash, libc resolved from a leak, per-reader bad-char detection. For anything it can't fully solve it emits a **runnable scaffold** (recon + offset + gadgets, one `# YOUR EXPLOIT HERE`) and an honest "here's the primitive, you drive" message — never a faked solve. Local or remote (`--remote host:port`).
 >
 > See `CLAUDE.md` for design principles and the build plan.
 
@@ -52,10 +53,13 @@ binexplain eval                        # run the labeled eval corpus
 binexplain dynamic ./target            # EXECUTE in a sandbox: run + crash trace + win-probe
 binexplain dynamic ./target --symbolic # also run the angr leak-finder (slow; hard timeout)
 binexplain dynamic ./target --stdin in.bin   # feed in.bin to the target's stdin
+binexplain autopwn ./target            # auto-build + fire an exploit; capture the flag
+binexplain autopwn ./target --remote host:port   # fire at a remote nc service
+binexplain autopwn ./target --script-only -o x.py  # just generate the pwntools script
 ```
 
-`dynamic` runs the binary. It is deliberately a separate command, never part of
-`analyze`, so the static hot path stays instant and side-effect-free.
+`dynamic` and `autopwn` run the binary. They are deliberately separate commands, never
+part of `analyze`, so the static hot path stays instant and side-effect-free.
 
 ## Layout
 
