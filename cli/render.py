@@ -381,3 +381,68 @@ def _render_leak(report: DynamicReport, console: Console) -> None:
             title_align="left",
         )
     )
+
+
+_OUTCOME_STYLE = {"solved": "green bold", "scaffolded": "yellow bold", "skipped": "dim"}
+
+
+def render_exploit(result, console: Console, *, script_path: str | None = None) -> None:
+    """Render a Phase 5 autopwn result. SOLVED is only shown when verified."""
+    from core.exploit import Outcome
+
+    style = _OUTCOME_STYLE.get(result.outcome, "white")
+    badge = result.outcome.upper()
+    head = Table.grid(padding=(0, 2))
+    head.add_column(style="bold cyan")
+    head.add_column()
+    head.add_row("archetype", result.archetype or "?")
+    head.add_row("target", result.target)
+    head.add_row("result", Text(badge, style=style))
+    if result.offset is not None:
+        head.add_row("offset", str(result.offset))
+    head.add_row("summary", result.summary)
+    console.print(Panel(head, title="binexplain autopwn", title_align="left"))
+
+    if result.evidence:
+        console.print("[bold]evidence[/bold]")
+        for e in result.evidence:
+            console.print(f"  [green]✓[/green] [dim]{e}[/dim]")
+
+    if result.libc is not None:
+        lc = result.libc
+        console.print(
+            f"[bold]libc[/bold] [dim]{lc.source}[/dim]\n"
+            f"  leak {lc.leak_symbol}={_hex(lc.leak_value)} -> base {_hex(lc.base)} "
+            f"system {_hex(lc.system)} /bin/sh {_hex(lc.bin_sh)}"
+        )
+
+    if result.badchar_warnings:
+        console.print("[bold yellow]bad-char warnings[/bold yellow]")
+        for w in result.badchar_warnings:
+            console.print(f"  [yellow]⚠[/yellow] {w}")
+
+    if result.outcome == Outcome.SOLVED.value and result.flag:
+        console.print(
+            Panel(Text(result.flag, style="green bold"), title="FLAG", title_align="left")
+        )
+    elif result.outcome == Outcome.SOLVED.value:
+        console.print("[green]shell confirmed (sentinel round-tripped)[/green]")
+
+    if result.primitive:
+        console.print(
+            Panel(result.primitive, title="here's the primitive — you drive", style="yellow",
+                  title_align="left")
+        )
+    if result.transcript:
+        console.print(f"[dim]transcript tail: {result.transcript[-160:]!r}[/dim]")
+
+    for note in result.notes:
+        console.print(f"[dim]• {note}[/dim]")
+
+    if script_path:
+        console.print(f"[cyan]exploit script written to {script_path}[/cyan]")
+    else:
+        console.print(
+            "\n[bold]generated script[/bold] [dim](save with -o, or copy below)[/dim]"
+        )
+        console.print(Panel(result.script, title="exploit.py", title_align="left"))
