@@ -25,6 +25,7 @@ requires_engine = pytest.mark.skipif(
     reason="no rizin backend (rizin / rz-bin / rzpipe) available",
 )
 requires_gcc = pytest.mark.skipif(shutil.which("gcc") is None, reason="gcc not available")
+requires_gdb = pytest.mark.skipif(shutil.which("gdb") is None, reason="gdb not available")
 
 # A deliberately vulnerable program: unbounded strcpy() of scanf("%s") input into a
 # small buffer, plus a win() that pops a shell. The canonical ret2win teaching shape.
