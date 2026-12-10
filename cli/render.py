@@ -11,9 +11,12 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from core.archetypes import ClassificationResult
 from core.recon import ReconReport
 
 _FACT = "[dim]\\[FACT][/dim]"
+
+_CONF_STYLE = {"high": "green bold", "medium": "yellow bold", "low": "dim"}
 
 
 def _hex(value: int | None) -> str:
@@ -193,3 +196,35 @@ def _render_notes(report: ReconReport, console: Console) -> None:
     if report.notes:
         body = "\n".join(f"• {n}" for n in report.notes)
         console.print(Panel(body, title="notes", style="dim", title_align="left"))
+
+
+def render_classification(result: ClassificationResult, console: Console) -> None:
+    """Render the Phase 1 ranked exploit hypotheses (HYPOTHESIS, not fact)."""
+    if result.candidates:
+        console.print(
+            "\n[bold]exploit hypotheses[/bold] "
+            "[dim]\\[HYPOTHESIS — ranked; static analysis underdetermines runtime][/dim]"
+        )
+        for i, c in enumerate(result.candidates, 1):
+            style = _CONF_STYLE.get(c.confidence, "white")
+            console.print(
+                f"  {i}. [{style}]{c.title}[/{style}] "
+                f"[dim]({c.confidence})[/dim] — {c.summary}"
+            )
+            for ev in c.evidence:
+                console.print(f"       [green]✓[/green] [dim]{ev.detail}[/dim]")
+            if c.missing:
+                console.print(
+                    f"       [yellow]?[/yellow] [dim]would raise confidence: "
+                    f"{', '.join(c.missing)}[/dim]"
+                )
+            for unk in c.unknowns:
+                console.print(f"       [magenta]•[/magenta] [dim]unknown: {unk}[/dim]")
+
+    if result.smells:
+        console.print("\n[bold]smells[/bold] [dim](flag-only — not auto-classified)[/dim]")
+        for s in result.smells:
+            console.print(f"  [yellow]⚑[/yellow] {s.detail}")
+
+    for note in result.notes:
+        console.print(f"[dim]• {note}[/dim]")

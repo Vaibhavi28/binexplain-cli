@@ -37,18 +37,23 @@ def analyze(
     ),
 ) -> None:
     """Run static recon on a binary: facts about format, protections, imports,
-    strings, symbols, sections, ROP gadgets, and input-reader call sites.
-    Deterministic and instant."""
+    strings, symbols, sections, ROP gadgets, and input-reader call sites, then rank
+    the likely exploit archetypes. Deterministic and instant."""
+    from core.archetypes import classify
     from core.recon import ReconOptions, run_recon
 
     report = run_recon(str(binary), ReconOptions(full_gadgets=gadgets, disasm=disasm))
+    result = classify(report)
 
     if as_json:
-        console.print_json(data=dataclasses.asdict(report))
+        data = dataclasses.asdict(report)
+        data["classification"] = dataclasses.asdict(result)
+        console.print_json(data=data)
     else:
-        from cli.render import render_report
+        from cli.render import render_classification, render_report
 
         render_report(report, console)
+        render_classification(result, console)
 
 
 @app.command()
