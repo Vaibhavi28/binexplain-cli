@@ -55,11 +55,16 @@ def find_gadgets(engine, full: bool = False) -> tuple[list[Gadget], bool]:
 def _find_curated(engine) -> list[Gadget]:
     found: list[Gadget] = []
     seen: set[tuple[int | None, str]] = set()
-    start = time.monotonic()
+    # The first gadgets() call lazily primes rizin's ROP cache, which on a large
+    # binary can itself take longer than the whole budget. Start the clock AFTER
+    # that first (priming) search so every curated pattern still gets a turn.
+    start: float | None = None
     for kind, pattern in CURATED_GADGETS:
-        if time.monotonic() - start > _CURATED_BUDGET_S:
+        if start is not None and time.monotonic() - start > _CURATED_BUDGET_S:
             break
         raw = engine.gadgets(pattern)
+        if start is None:
+            start = time.monotonic()
         count = 0
         for entry in raw or []:
             g = _parse_entry(entry, kind)
