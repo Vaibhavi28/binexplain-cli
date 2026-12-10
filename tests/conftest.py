@@ -30,6 +30,9 @@ requires_gdb = pytest.mark.skipif(shutil.which("gdb") is None, reason="gdb not a
 requires_angr = pytest.mark.skipif(
     importlib.util.find_spec("angr") is None, reason="angr not installed"
 )
+requires_pwntools = pytest.mark.skipif(
+    importlib.util.find_spec("pwn") is None, reason="pwntools not installed"
+)
 
 # A deliberately vulnerable program: unbounded strcpy() of scanf("%s") input into a
 # small buffer, plus a win() that pops a shell. The canonical ret2win teaching shape.
