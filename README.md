@@ -4,7 +4,12 @@ A fast CTF binary-exploitation analysis workbench for the terminal — the comma
 
 Where the web version is a patient learning tool, the CLI is built for **speed under a CTF clock**: point it at a binary, get everything known about it instantly, get pointed at the exploit.
 
-> Status: Phase 0 complete — the static recon engine (facts, checksec, dangerous imports, strings, symbols, sections, ROP gadgets, input-reader call-site disasm) with `--json`, graceful degradation on any input, and a green test suite. See `CLAUDE.md` for design principles and the build plan.
+> Status: Phases 0–2 complete.
+> - **Phase 0** — static recon engine (facts, checksec, dangerous imports, strings, symbols, sections, ROP gadgets, input-reader call-site disasm), `--json`, graceful degradation on any input.
+> - **Phase 1** — declarative archetype classification: a ranked set of exploit hypotheses (ret2win, ret2shellcode, ret2libc, plain ROP, format-string, ret2dlresolve, SROP, canary-leak), each with evidence, a confidence tier, and explicit unknowns. Heap family is flag-only.
+> - **Phase 2** — eval harness: a labeled corpus with per-label precision/recall and a confusion matrix (`binexplain eval`).
+>
+> See `CLAUDE.md` for design principles and the build plan.
 
 ## Design in one line
 

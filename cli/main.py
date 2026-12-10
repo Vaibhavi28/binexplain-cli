@@ -37,18 +37,50 @@ def analyze(
     ),
 ) -> None:
     """Run static recon on a binary: facts about format, protections, imports,
-    strings, symbols, sections, ROP gadgets, and input-reader call sites.
-    Deterministic and instant."""
+    strings, symbols, sections, ROP gadgets, and input-reader call sites, then rank
+    the likely exploit archetypes. Deterministic and instant."""
+    from core.archetypes import classify
     from core.recon import ReconOptions, run_recon
 
     report = run_recon(str(binary), ReconOptions(full_gadgets=gadgets, disasm=disasm))
+    result = classify(report)
 
     if as_json:
-        console.print_json(data=dataclasses.asdict(report))
+        data = dataclasses.asdict(report)
+        data["classification"] = dataclasses.asdict(result)
+        console.print_json(data=data)
     else:
-        from cli.render import render_report
+        from cli.render import render_classification, render_report
 
         render_report(report, console)
+        render_classification(result, console)
+
+
+@app.command()
+def eval(
+    keep: bool = typer.Option(
+        False, "--keep", help="Keep the compiled corpus binaries instead of a temp dir."
+    ),
+) -> None:
+    """Build the labeled corpus, classify each binary, and print precision/recall
+    plus the confusion matrix (Phase 2 eval harness)."""
+    import tempfile
+    from pathlib import Path
+
+    from core.eval import format_report, run_eval
+
+    out_dir = Path(tempfile.mkdtemp(prefix="binexplain-eval-"))
+    try:
+        run = run_eval(out_dir)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    if run.compile_failures:
+        console.print(f"[yellow]compile failures: {', '.join(run.compile_failures)}[/yellow]")
+    console.print(format_report(run.metrics))
+    if keep:
+        console.print(f"\n[dim]corpus kept in {out_dir}[/dim]")
 
 
 @app.command()

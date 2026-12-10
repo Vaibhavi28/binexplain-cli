@@ -18,9 +18,22 @@ SCHEMA_VERSION = 1
 
 
 class Confidence(StrEnum):
-    """Deterministic facts only in Phase 0. ``StrEnum`` => ``asdict`` emits the value."""
+    """Shared confidence vocabulary (CLAUDE.md principle 3).
+
+    ``FACT`` is for deterministic signals (NX disabled, win() at 0x…). The other
+    tiers grade *hypotheses* — which exploit archetype applies — because static code
+    underdetermines runtime. ``StrEnum`` => ``asdict`` emits the value.
+    """
 
     FACT = "fact"
+    HIGH = "high"
+    MEDIUM = "medium"
+    LOW = "low"
+
+    @property
+    def rank(self) -> int:
+        """Ordering for ranking hypotheses (higher = stronger)."""
+        return {"fact": 4, "high": 3, "medium": 2, "low": 1}[self.value]
 
 
 @dataclass
