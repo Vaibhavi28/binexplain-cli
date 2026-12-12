@@ -56,6 +56,12 @@ def run_gdb(
 
     limits = limits or SandboxLimits()
 
+    # The inferior runs with cwd set to our temp dir (a fresh, throwaway cwd for the
+    # untrusted target). A *relative* binary path would resolve against that temp dir and
+    # fail to load, so anchor it to an absolute path first. This is the dynamic-path bug
+    # that silently broke the offset-finder whenever it was handed a relative path.
+    path = os.path.abspath(path)
+
     with tempfile.TemporaryDirectory(prefix="binexplain-gdb-") as tmp:
         stdin_path = os.path.join(tmp, "stdin.bin")
         with open(stdin_path, "wb") as fh:
