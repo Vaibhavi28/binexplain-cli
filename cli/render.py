@@ -383,12 +383,25 @@ def _render_leak(report: DynamicReport, console: Console) -> None:
     )
 
 
-_OUTCOME_STYLE = {"solved": "green bold", "scaffolded": "yellow bold", "skipped": "dim"}
+_OUTCOME_STYLE = {
+    "solved": "green bold",
+    "unsolved": "red bold",
+    "scaffolded": "yellow bold",
+    "skipped": "dim",
+}
 
 
 def render_exploit(result, console: Console, *, script_path: str | None = None) -> None:
     """Render a Phase 5 autopwn result. SOLVED is only shown when verified."""
     from core.exploit import Outcome
+
+    # Solver-first default: an unsolved run is a single honest line naming the blocker,
+    # not a scaffold. (Opt in to a scaffold with --scaffold.)
+    if result.outcome == Outcome.UNSOLVED.value:
+        console.print(f"[red bold]unsolved[/red bold]: {result.blocker or result.summary}")
+        if result.offset is not None:
+            console.print(f"[dim]  (saved-RIP offset {result.offset} found)[/dim]")
+        return
 
     style = _OUTCOME_STYLE.get(result.outcome, "white")
     badge = result.outcome.upper()
