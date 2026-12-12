@@ -39,29 +39,30 @@ runs → verifies** a real flag or shell sentinel before reporting it. Offset vi
 cyclic-pattern crash; libc resolved from a runtime leak; per-reader bad-char detection.
 Local or remote (`--remote host:port`).
 
----
-
-## In progress
-
-### 🚧 Autopwn v2 — solver-first
-Making autopwn report only what it verified, and solve more on its own.
-- 🚧 Leak-based auto-solve: perform the leak at runtime, resolve libc/PIE base, build and
+### ✅ Autopwn v2 — solver-first
+Autopwn reports only what it verified, and solves more on its own.
+- ✅ Leak-based auto-solve: perform the leak at runtime, resolve libc/PIE base, build and
   run the second-stage `ret2system`/one-gadget chain.
-- 🚧 angr symbolic-execution fallback for input-driven challenges (reach a win/flag
+- ✅ angr symbolic-execution fallback for input-driven challenges (reach a win/flag
   function by the right input, under a hard timeout).
-- 🚧 Auto-fill the saved-RIP offset into every generated exploit.
-- 🚧 Solve-by-default: on failure print a one-line `unsolved: <blocker>`, not a scaffold.
-- 🚧 Scaffold moved behind an opt-in `--scaffold` flag.
+- ✅ Auto-fill the saved-RIP offset into every generated exploit.
+- ✅ Solve-by-default: on failure print a one-line `unsolved: <blocker>`, not a scaffold.
+- ✅ Scaffold moved behind an opt-in `--scaffold` flag.
+
+### ✅ Autopwn v2.1
+- ✅ Partial-overwrite ret2win for PIE: overwrite only the saved RIP's low bytes to land
+  on an in-image win/flag function, bruting the single unknown nibble — no base leak.
+- ✅ `one_gadget` in the solve path: after a libc leak resolves the base, each one-gadget
+  is tried as a one-shot `execve("/bin/sh")` **before** the full ret2system chain
+  (graceful skip when `one_gadget` isn't installed).
+- ✅ Bounded local-variable overwrite: overflow up to a gate variable and stamp the magic
+  value a `cmp` tests, unlocking the flag path with no control-flow hijack.
+- ✅ A single `binexplain solve` command: recon → classify → dynamic → autopwn, end to
+  end, printing the captured flag or a one-line blocker.
 
 ---
 
 ## Planned
-
-### 📋 Autopwn v2.1
-- 📋 Partial-overwrite ret2win (defeat PIE/ASLR by overwriting only the low bytes of the
-  saved return address).
-- 📋 `one_gadget` integration as a first-class second-stage option.
-- 📋 A single `solve` command that picks the right path end-to-end.
 
 ### 📋 Plain-language analyst track
 A friendly, human-readable view for operators who don't live in a disassembler:
