@@ -9,7 +9,7 @@ Where the web version is a patient learning tool, the CLI is built for **speed u
 > - **Phase 1** — declarative archetype classification: a ranked set of exploit hypotheses (ret2win, ret2shellcode, ret2libc, plain ROP, format-string, ret2dlresolve, SROP, canary-leak), each with evidence, a confidence tier, and explicit unknowns. Heap family is flag-only.
 > - **Phase 2** — eval harness: a labeled corpus with per-label precision/recall and a confusion matrix (`binexplain eval`).
 > - **Phase 3** — dynamic analysis (`binexplain dynamic`): the CLI *executes* the target in a sandbox (the web product never does). Sandboxed baseline run + gdb crash trace (control-flow-hijack vs data fault), **win-function redirect probing** (rank real function entries by leak-likelihood, redirect execution into them under gdb, capture stdout + a crashed? flag per function), and an opt-in **angr leak-finder** (`--symbolic`) under a hard timeout with a graceful fallback. See `AUTORUN_NOTES.md` for the Codespaces capability check.
-> - **Phase 5** — exploitation assist / autopwn (`binexplain autopwn`), **solver-first**: for the bounded classes (**ret2win, textbook ret2libc, simple format-string GOT overwrite, plain ROP**) it auto-builds a pwntools exploit, fires it, and **verifies a real flag/shell before reporting it** — offset auto-found via cyclic-pattern crash and filled into every script, libc resolved from a runtime leak with a **one-gadget** second-stage fallback, per-reader bad-char detection. An **angr symbolic fallback** solves input-driven challenges (reach a win/flag function by the right input, under a hard timeout). If it can't solve, it prints a one-line **`unsolved: <blocker>`** (never a faked solve); pass **`--scaffold`** for a runnable "you drive" script (recon + offset + gadgets, one `# YOUR EXPLOIT HERE`) instead. Local or remote (`--remote host:port`).
+> - **Phase 5** — exploitation assist / autopwn (`binexplain autopwn`), **solver-first**: for the bounded classes (**ret2win, textbook ret2libc, simple format-string GOT overwrite, plain ROP**) it auto-builds a pwntools exploit, fires it, and **verifies a real flag/shell before reporting it** — offset auto-found via cyclic-pattern crash and filled into every script, libc resolved from a runtime leak then **one-gadget execve("/bin/sh") tried before the full ret2system chain**, per-reader bad-char detection. **PIE ret2win by partial overwrite** — stamp only the saved RIP's low bytes to land on an in-image win/flag function, bruting the single unknown nibble, no base leak. A **bounded local-variable overwrite** solves "stamp the magic local" challenges (overflow up to a gate variable and write the constant a `cmp` tests). An **angr symbolic fallback** solves input-driven challenges (reach a win/flag function by the right input, under a hard timeout). The one-shot **`binexplain solve`** runs recon → classify → dynamic → autopwn end to end. If it can't solve, it prints a one-line **`unsolved: <blocker>`** (never a faked solve); pass **`--scaffold`** for a runnable "you drive" script (recon + offset + gadgets, one `# YOUR EXPLOIT HERE`) instead. Local or remote (`--remote host:port`).
 >
 > See `CLAUDE.md` for design principles and the build plan.
 
@@ -53,14 +53,18 @@ binexplain eval                        # run the labeled eval corpus
 binexplain dynamic ./target            # EXECUTE in a sandbox: run + crash trace + win-probe
 binexplain dynamic ./target --symbolic # also run the angr leak-finder (slow; hard timeout)
 binexplain dynamic ./target --stdin in.bin   # feed in.bin to the target's stdin
+binexplain solve ./target              # ONE shot: recon -> classify -> dynamic -> autopwn
+binexplain solve ./target -e FLAG=flag{x}        # plant an env var for a getenv-based chal
 binexplain autopwn ./target            # solve + fire + verify a flag/shell, or 'unsolved: <blocker>'
 binexplain autopwn ./target --remote host:port   # fire at a remote nc service
 binexplain autopwn ./target --scaffold           # on an unsolved run, emit a 'you drive' script
 binexplain autopwn ./target --script-only -o x.py  # just generate the pwntools script
 ```
 
-`dynamic` and `autopwn` run the binary. They are deliberately separate commands, never
-part of `analyze`, so the static hot path stays instant and side-effect-free.
+`solve` is the end-to-end driver — it runs the whole stack and prints the captured flag
+or a one-line blocker; `analyze` / `dynamic` / `autopwn` stay available as the individual
+steps. `solve`, `dynamic` and `autopwn` run the binary; they are deliberately separate
+from `analyze`, so the static hot path stays instant and side-effect-free.
 
 ## Layout
 

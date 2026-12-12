@@ -391,6 +391,20 @@ _OUTCOME_STYLE = {
 }
 
 
+def render_solve(sr, console: Console, *, script_path: str | None = None) -> None:
+    """Render the end-to-end ``solve`` pipeline: ranking, dynamic phase, then the result."""
+    if sr.ranked:
+        ranked = ", ".join(f"{a} ({c})" for a, c in sr.ranked[:5])
+        console.print(f"[bold]ranked archetypes[/bold] [dim]{ranked}[/dim]")
+    if sr.confirmed_win_functions:
+        wins = ", ".join(sr.confirmed_win_functions)
+        console.print(f"[green]dynamic: confirmed flag-printer(s)[/green] [dim]{wins}[/dim]")
+    for note in sr.dynamic_notes:
+        console.print(f"[dim]dynamic: {note}[/dim]")
+    if sr.result is not None:
+        render_exploit(sr.result, console, script_path=script_path)
+
+
 def render_exploit(result, console: Console, *, script_path: str | None = None) -> None:
     """Render a Phase 5 autopwn result. SOLVED is only shown when verified."""
     from core.exploit import Outcome
