@@ -216,6 +216,86 @@ def autopwn(
 
 
 @app.command()
+def solve(
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="The target binary (local copy, for recon)."
+    ),
+    remote: str = typer.Option(
+        None, "--remote", help="Fire at a remote service instead of locally: host:port."
+    ),
+    script_only: bool = typer.Option(
+        False, "--script-only", help="Generate the exploit/scaffold script but do not fire it."
+    ),
+    scaffold: bool = typer.Option(
+        False, "--scaffold", help="On an unsolved run, emit a 'you drive' scaffold instead of "
+        "a one-line blocker.",
+    ),
+    libc: Path = typer.Option(
+        None, "--libc", exists=True, help="libc ELF for leak resolution (remote ret2libc)."
+    ),
+    flag_cmd: str = typer.Option(
+        "cat flag.txt flag /flag.txt /flag 2>/dev/null",
+        "--flag-cmd",
+        help="Shell command run on a popped shell to grab the flag.",
+    ),
+    env: list[str] = typer.Option(
+        None, "--env", "-e", help="KEY=VALUE env var for local firing (repeatable) — e.g. a "
+        "planted FLAG for a getenv-based challenge.",
+    ),
+    output: Path = typer.Option(
+        None, "--output", "-o", help="Write the generated pwntools script to this path."
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the result as JSON."),
+) -> None:
+    """One-shot end-to-end solve: recon -> classify -> dynamic -> autopwn. Picks the top
+    archetype, attempts a VERIFIED solve, and prints either the captured flag or a
+    one-line 'unsolved: <blocker>'. EXECUTES the target locally unless --remote or
+    --script-only. The individual `analyze`, `dynamic`, and `autopwn` commands remain."""
+    import dataclasses as _dc
+
+    from core.exploit import AutopwnOptions, Target, parse_remote, run_solve
+
+    env_map: dict[str, str] = {}
+    for item in env or []:
+        key, sep, val = item.partition("=")
+        if not sep:
+            console.print(f"[red]--env expects KEY=VALUE, got {item!r}[/red]")
+            raise typer.Exit(code=1)
+        env_map[key] = val
+
+    if remote is not None:
+        try:
+            host, port = parse_remote(remote)
+        except ValueError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(code=1) from exc
+        target = Target.remote(host, port)
+    else:
+        target = Target.local(str(binary), env=env_map)
+
+    sr = run_solve(
+        str(binary),
+        target,
+        AutopwnOptions(
+            fire=not script_only,
+            libc_path=str(libc) if libc is not None else None,
+            flag_cmd=flag_cmd,
+            scaffold=scaffold,
+        ),
+    )
+
+    if output is not None and sr.result is not None and sr.result.script:
+        output.write_text(sr.result.script)
+
+    if as_json:
+        console.print_json(data=_dc.asdict(sr))
+    else:
+        from cli.render import render_solve
+
+        render_solve(sr, console, script_path=str(output) if output else None)
+
+
+@app.command()
 def version() -> None:
     """Print the version."""
     console.print("binexplain 0.0.1")
