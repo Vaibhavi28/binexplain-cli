@@ -154,6 +154,12 @@ def autopwn(
     script_only: bool = typer.Option(
         False, "--script-only", help="Generate the exploit/scaffold script but do not fire it."
     ),
+    scaffold: bool = typer.Option(
+        False,
+        "--scaffold",
+        help="On an unsolved run, emit a runnable 'you drive' scaffold instead of a "
+        "one-line blocker. Default (solver-first) reports why it could not solve.",
+    ),
     libc: Path = typer.Option(
         None, "--libc", exists=True, help="libc ELF for leak resolution (remote ret2libc)."
     ),
@@ -167,10 +173,12 @@ def autopwn(
     ),
     as_json: bool = typer.Option(False, "--json", help="Emit the result as JSON."),
 ) -> None:
-    """Phase 5 exploitation assist: for a bounded class (ret2win, textbook ret2libc,
-    simple format-string GOT overwrite, plain ROP) auto-build a pwntools exploit, fire
-    it, and capture the flag. For anything else, emit a runnable scaffold and the
-    primitive. EXECUTES the target locally unless --remote or --script-only."""
+    """Phase 5 exploitation assist (solver-first): for a bounded class (ret2win, textbook
+    ret2libc, simple format-string GOT overwrite, plain ROP) auto-build a pwntools
+    exploit, fire it, and VERIFY a real flag/shell before reporting it. If it cannot
+    solve, it prints a one-line 'unsolved: <blocker>' — pass --scaffold for a runnable
+    'you drive' script instead. EXECUTES the target locally unless --remote or
+    --script-only."""
     import dataclasses as _dc
 
     from core.exploit import AutopwnOptions, Target, parse_remote, run_autopwn
@@ -192,10 +200,11 @@ def autopwn(
             fire=not script_only,
             libc_path=str(libc) if libc is not None else None,
             flag_cmd=flag_cmd,
+            scaffold=scaffold,
         ),
     )
 
-    if output is not None:
+    if output is not None and result.script:
         output.write_text(result.script)
 
     if as_json:

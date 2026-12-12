@@ -116,6 +116,11 @@ def run_sandboxed(
     """
     limits = limits or SandboxLimits()
     target_argv = list(argv)
+    # The target runs in a fresh temp cwd (see below), so a relative argv[0] would resolve
+    # against that temp dir and fail to exec. Anchor it to an absolute path — same
+    # dynamic-path bug the gdb runner had to fix for the offset-finder.
+    if target_argv and not os.path.isabs(target_argv[0]) and os.sep in target_argv[0]:
+        target_argv[0] = os.path.abspath(target_argv[0])
 
     used_aslr_off = False
     if aslr_off:
