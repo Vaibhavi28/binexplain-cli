@@ -24,6 +24,10 @@ analysis = [
 symbolic = [
     "angr>=9.2",
 ]
+# The interactive REPL's inline ghost-text; it degrades to plain input() without this.
+repl = [
+    "prompt_toolkit>=3.0",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",

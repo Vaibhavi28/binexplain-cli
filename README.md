@@ -59,12 +59,26 @@ binexplain autopwn ./target            # solve + fire + verify a flag/shell, or 
 binexplain autopwn ./target --remote host:port   # fire at a remote nc service
 binexplain autopwn ./target --scaffold           # on an unsolved run, emit a 'you drive' script
 binexplain autopwn ./target --script-only -o x.py  # just generate the pwntools script
+binexplain explain ./target            # plain-language walkthrough of each function (static)
+binexplain explain ./target --asm      # same, with the raw disassembly shown
+binexplain decode "<data>"             # auto-decode base64/hex/url/rot13/gzip/zlib (+XOR brute)
+binexplain identify "<data|hash|file>" # hash type / file type / encodings present
+binexplain identify "<hash>" --crack   # also try a tiny wordlist against an unsalted hex hash
+binexplain repl ./target               # interactive: load once, run the above with ghost-text
 ```
 
 `solve` is the end-to-end driver — it runs the whole stack and prints the captured flag
 or a one-line blocker; `analyze` / `dynamic` / `autopwn` stay available as the individual
 steps. `solve`, `dynamic` and `autopwn` run the binary; they are deliberately separate
 from `analyze`, so the static hot path stays instant and side-effect-free.
+
+`explain` is the plain-language analyst track: a static, layman walkthrough that says what
+each function does, who calls it, and the dangerous calls / magic constants / format-string
+sinks it carries (raw assembly behind `--asm`). `decode` / `identify` are the Phase-4
+encoding/hash helpers (deterministic, instant, no network). `repl` loads the binary once and
+runs all of the above interactively, keeping state, with ghost-text that suggests the likely
+next command (e.g. `solve` once a bug is found); it uses prompt_toolkit when installed
+(`pip install -e ".[repl]"`) and falls back to plain input otherwise.
 
 ## Layout
 

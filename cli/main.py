@@ -390,6 +390,24 @@ def identify(
 
 
 @app.command()
+def repl(
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="Path to the target binary (loaded once)."
+    ),
+    no_fire: bool = typer.Option(
+        False, "--no-fire", help="In-REPL `solve` only generates scripts (does not run the target)."
+    ),
+) -> None:
+    """Interactive workbench: load the binary once, then run recon / classify / explain /
+    decode / identify / solve without reloading, keeping state between commands. Shows
+    ghost-text suggesting the likely next step (e.g. `solve` once a bug is found). Uses
+    prompt_toolkit for inline suggestions when installed, with a plain-input fallback."""
+    from cli.repl import run_repl
+
+    run_repl(str(binary), console, fire=not no_fire)
+
+
+@app.command()
 def version() -> None:
     """Print the version."""
     console.print("binexplain 0.0.1")
