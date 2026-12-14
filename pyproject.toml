@@ -62,7 +62,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 # Tests run trusted, locally compiled fixtures and assert freely.
-"tests/**" = ["S101", "S603", "S607"]
+"tests/**" = ["S101", "S603", "S607", "S324", "S105"]
 # The eval harness compiles its OWN corpus sources with gcc (trusted, fixed argv).
 "core/eval/harness.py" = ["S603", "S607"]
 
