@@ -1,3 +1,36 @@
+# AUTORUN_NOTES — overnight stack (branch `feat/overnight-stack`)
+
+Unattended run building 4 features off `master` (through autopwn v2.1). One decision line
+per call, newest first. Earlier runs' notes are preserved below this section.
+
+## Feature 1 — Autopwn v2.2: iterative leak discovery
+
+- **New module `core/exploit/leakscan.py`** — fires `%1$p…%N$p` (bounded N=40), parses each
+  reply, and classifies every leaked word by region (stack / libc / PIE / canary / small-int)
+  with an explicit confidence tier. Also a generic `validate_leak()` loop (probe → parse →
+  identify) and `resolve_libc_from_scan()`.
+- **Decision — region classification stays a graded hypothesis, never a bare label.** With
+  ASLR off a libc and a stack pointer share a `0x7f…` prefix; the discriminator is "very top
+  of the address space ⇒ stack, else libc". Tiers encode the uncertainty (principle 3). The
+  canonical-value classification is unit-tested deterministically.
+- **Decision — a libc base is only reported when *provable*.** `resolve_libc_from_scan()`
+  identifies a leak by matching its fixed low-12 bits to a *unique* symbol start in the local
+  libc; a mid-function return-address leak matches nothing and we decline rather than invent a
+  base (principle 4). Full auto base-resolution from a bare positional `%p` is therefore *not*
+  claimed as always-solvable — honest scaffold with concrete classified offsets instead.
+- **Decision — container ASLR-off quirk.** Under pwntools `aslr=False` here, a PIE binary maps
+  libc at `0x1555…` (not the canonical `0x7ffff7…`) and PIE at `0x5555…`. Rather than overfit
+  the classifier to this one host, it targets real-world ASLR-on / `setarch` ranges (correct
+  for genuine remotes); the live regression test asserts only host-independent truths (a stack
+  leak is found, several distinct live addresses recovered) and the precise libc/PIE range
+  assertions live in the pure classifier tests.
+- **Wiring** — `FormatStringSolver`'s PIE branch now runs the scan, attaches classified-offset
+  evidence + any resolved libc base, and emits targeted next-step guidance instead of the old
+  generic "leak the base first". This flows through `solve` unchanged (recon→classify→dynamic→
+  autopwn). Regression: `tests/test_exploit_leakscan.py` (13 tests). Suite 129→142, ruff clean.
+
+---
+
 # AUTORUN_NOTES — Phase 3 (dynamic analysis)
 
 Autonomous run on branch `feat/phase-3-dynamic`, off `master` (which already carries
