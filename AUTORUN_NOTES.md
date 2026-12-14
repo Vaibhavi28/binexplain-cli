@@ -29,6 +29,27 @@ per call, newest first. Earlier runs' notes are preserved below this section.
   generic "leak the base first". This flows through `solve` unchanged (recon→classify→dynamic→
   autopwn). Regression: `tests/test_exploit_leakscan.py` (13 tests). Suite 129→142, ruff clean.
 
+## Feature 2 — Plain-language analyst track (`binexplain explain`)
+
+- **New `core/explain/` + `explain` command** — runs bounded `aa` analysis through the
+  existing rizin engine (principle 1: no new disassembler), lists functions, and reads each
+  instruction stream for a small auditable set of behaviours → one plain-English sentence
+  each: reads input, runs a shell, format-string sink, compares against a magic constant,
+  copies memory unsafely, touches a file. Xrefs rendered in words ("called by main()"); a
+  win-shaped function with no callers → "only reachable by hijacking control flow".
+- **Decision — format-string sink detection is a tracked heuristic.** A printf-family call is
+  a sink only when no string-literal (`lea …, str.…`) was loaded since the last call; a
+  constant format is not flagged. Labelled a hypothesis, not asserted (principle 3). Verified
+  it correctly flags `printf(user_input)` and leaves `printf("const %d", x)` alone.
+- **Decision — magic constants come from `cmp` only**, not `sub` (which is usually a stack
+  frame adjust like `sub rsp, 0x50`); trivial 0/1/char/-1 immediates skipped. On `chal` this
+  cleanly surfaces the `0x59682f01` gate from the task description.
+- **Decision — noise control.** Compiler/runtime stubs are skipped; non-win, non-main glue
+  with nothing to say is dropped; raw assembly is hidden unless `--asm`. Non-ELF input
+  degrades to an honest note (checked via engine `info()`), never crashes.
+- Engines gained a `functions()` method (rzpipe `aflj`; rz-bin returns []). Renderer
+  `render_explain`. 6 tests in `tests/test_explain.py`. Suite 142→148, ruff clean.
+
 ---
 
 # AUTORUN_NOTES — Phase 3 (dynamic analysis)

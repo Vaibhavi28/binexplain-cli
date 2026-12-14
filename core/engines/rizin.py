@@ -118,6 +118,11 @@ class RzPipeEngine:
                 out.append(x["from"])
         return out
 
+    def functions(self) -> list[dict]:
+        """All analyzed functions (needs a prior ``aa``); [] if analysis has not run."""
+        data = self._cmdj("aflj", [])
+        return [f for f in data if isinstance(f, dict)] if isinstance(data, list) else []
+
     def function_info(self, addr: int) -> dict:
         data = self._cmdj(f"afij @ {addr}", [])
         if isinstance(data, list) and data and isinstance(data[0], dict):
@@ -198,6 +203,9 @@ class RzBinEngine:
         return False
 
     def xrefs_to(self, addr: int) -> list[int]:
+        return []
+
+    def functions(self) -> list[dict]:
         return []
 
     def function_info(self, addr: int) -> dict:

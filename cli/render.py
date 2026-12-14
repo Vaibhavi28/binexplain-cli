@@ -473,3 +473,46 @@ def render_exploit(result, console: Console, *, script_path: str | None = None) 
             "\n[bold]generated script[/bold] [dim](save with -o, or copy below)[/dim]"
         )
         console.print(Panel(result.script, title="exploit.py", title_align="left"))
+
+
+def render_explain(report, console: Console, *, want_asm: bool = False) -> None:
+    """Render the plain-language ``explain`` walkthrough (Feature 2)."""
+    console.print(
+        Panel(
+            f"[bold]{report.path}[/bold]  [dim]({report.engine or 'no engine'})[/dim]",
+            title="binexplain explain — plain-language walkthrough", title_align="left",
+        )
+    )
+    for note in report.notes:
+        console.print(f"[yellow]• {note}[/yellow]")
+
+    if report.overview:
+        console.print("[bold]The short version[/bold]")
+        for line in report.overview:
+            console.print(f"  {line}")
+        console.print()
+
+    if not report.functions:
+        return
+
+    for f in report.functions:
+        head = f"[bold cyan]{f.name}()[/bold cyan]"
+        if f.vaddr is not None:
+            head += f" [dim]@ {f.vaddr:#x}[/dim]"
+        tag = ""
+        if f.reachable_only_by_hijack:
+            tag = "  [magenta](win target — only reached by hijacking)[/magenta]"
+        elif f.is_win_target:
+            tag = "  [magenta](looks like the goal)[/magenta]"
+        console.print(head + tag)
+        console.print(f"  [italic]{f.headline}[/italic]")
+        for d in f.details:
+            console.print(f"    • {d}")
+        if f.strings:
+            shown = ", ".join(repr(s) for s in f.strings[:4])
+            console.print(f"    [dim]strings: {shown}[/dim]")
+        if want_asm and f.asm:
+            console.print("    [dim]--- assembly ---[/dim]")
+            for line in f.asm:
+                console.print(f"      [dim]{line}[/dim]")
+        console.print()
