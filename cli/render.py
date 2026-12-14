@@ -516,3 +516,71 @@ def render_explain(report, console: Console, *, want_asm: bool = False) -> None:
             for line in f.asm:
                 console.print(f"      [dim]{line}[/dim]")
         console.print()
+
+
+def render_decode(result, console: Console) -> None:
+    """Render the plain-language `decode` output (Feature 3)."""
+    console.print(
+        Panel(repr(result.original), title="binexplain decode — input", title_align="left")
+    )
+    if result.steps:
+        console.print("[bold]Peeled these layers (outermost first):[/bold]")
+        for i, step in enumerate(result.steps, 1):
+            console.print(f"  {i}. [cyan]{step.codec}[/cyan] — {step.reason}")
+            console.print(f"     [dim]{step.preview!r}[/dim]")
+    else:
+        console.print("[yellow]No standard encoding layer matched.[/yellow]")
+
+    if result.final_text is not None:
+        console.print(Panel(Text(result.final_text, style="green bold"), title="decoded",
+                            title_align="left"))
+    else:
+        console.print(f"[bold]final bytes (hex)[/bold] [dim]{result.final_hex[:160]}"
+                      f"{'…' if len(result.final_hex) > 160 else ''}[/dim]")
+
+    if result.xor_candidates:
+        console.print("[bold]top single-byte-XOR guesses[/bold]")
+        for c in result.xor_candidates:
+            console.print(f"  key {c.key:#04x} (score {c.score}) [dim]{c.preview!r}[/dim]")
+    for s in result.suggestions:
+        console.print(f"[dim]→ {s}[/dim]")
+    for n in result.notes:
+        console.print(f"[dim]• {n}[/dim]")
+
+
+def render_identify(result, console: Console, crack=None) -> None:
+    """Render the plain-language `identify` output (Feature 3)."""
+    head = Table.grid(padding=(0, 2))
+    head.add_column(style="bold cyan")
+    head.add_column()
+    head.add_row("source", result.source)
+    head.add_row("length", f"{result.length} bytes")
+    head.add_row("printable", "yes" if result.printable else "no (binary)")
+    console.print(Panel(head, title="binexplain identify", title_align="left"))
+
+    if result.file_type:
+        console.print(
+            f"[bold]file type[/bold] {result.file_type} [dim]({result.magic_detail})[/dim]"
+        )
+    if result.encodings_present:
+        console.print("[bold]encodings present[/bold] " + ", ".join(result.encodings_present)
+                      + " [dim](run `decode` to peel them)[/dim]")
+    if result.hash_guesses:
+        console.print("[bold]likely hash type[/bold]")
+        for g in result.hash_guesses:
+            bits = f", {g.bits}-bit" if g.bits else ""
+            console.print(f"  [{_CONF_STYLE.get(g.confidence, 'white')}]{g.name}[/] "
+                          f"[dim]({g.confidence}{bits}; {g.note})[/dim]")
+        if len(result.hash_guesses) > 1:
+            console.print("  [dim](length alone is ambiguous — these all share it)[/dim]")
+    for n in result.notes:
+        console.print(f"[dim]• {n}[/dim]")
+
+    if crack is not None:
+        if crack.plaintext is not None:
+            console.print(Panel(Text(f"{crack.plaintext}", style="green bold"),
+                                title=f"cracked ({crack.algorithm})", title_align="left"))
+        elif crack.attempted:
+            console.print(f"[yellow]crack: {crack.note}[/yellow]")
+        else:
+            console.print(f"[dim]crack skipped: {crack.note}[/dim]")

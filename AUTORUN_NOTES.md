@@ -50,6 +50,31 @@ per call, newest first. Earlier runs' notes are preserved below this section.
 - Engines gained a `functions()` method (rzpipe `aflj`; rz-bin returns []). Renderer
   `render_explain`. 6 tests in `tests/test_explain.py`. Suite 142→148, ruff clean.
 
+## Feature 3 — Phase 4: decode / identify / crack helpers
+
+- **New `core/decode/` + two commands.** `decode <data>` auto-detects and peels base64
+  (+ url-safe), hex, URL-escapes, rot13, gzip and zlib, chaining obvious layers (e.g.
+  base64→gzip→text) up to depth 6; when nothing standard matches it falls back to a
+  single-byte-XOR brute force reported as ranked candidates. `identify <data|file>` names
+  likely hash types (by length/format), the file type (by magic bytes), and which encodings
+  a blob carries, with `--crack` trying a tiny built-in (or `--wordlist`) against a plain
+  unsalted hex hash.
+- **Decision — accept-only-good guard against base64/hex false positives.** Plain text is
+  itself valid base64, so a layer is only accepted when its output is printable text, carries
+  a known file magic, or is a compressed stream another layer can peel (`_looks_decodable`).
+  Keeps `decode "the quick brown fox"` a no-op instead of mangling it.
+- **Decision — rot13 and XOR scoring use real-word / flag-shape signals, not raw
+  printability.** rot13 is a bijection (it "applies" to anything), so it is only chained when
+  it exposes English/CTF words the input lacked; the XOR ranker and rot13 both weight a
+  `tag{…}` flag shape (tightened to a ≥2-char tag + ≥3-char body so garbage like `zlj{l}`
+  does not score). This is heuristic ranking for a human, never an asserted solve (principle 4).
+- **Decision — hash identification states its ambiguity.** 32-hex ⇒ MD5 / NTLM / MD4 (all
+  shown with confidence), 40-hex ⇒ SHA-1 / RIPEMD-160, etc.; crypt prefixes ($2b$, $6$, …)
+  are definitive. `--crack` only maps unsalted hex lengths to a hashlib algo; salted/crypt
+  hashes are skipped with a "needs john/hashcat" note (honest about scope).
+- md5/sha1 are legitimate here (identification/cracking), so `S324`/`S105` are ignored in
+  `tests/**` only. Renderers `render_decode`/`render_identify`. 22 tests. Suite 148→170.
+
 ---
 
 # AUTORUN_NOTES — Phase 3 (dynamic analysis)
