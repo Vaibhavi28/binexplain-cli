@@ -117,6 +117,34 @@ def dynamic(
 
 
 @app.command()
+def explain(
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="Path to the target binary."
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit structured JSON instead of a human view."
+    ),
+    show_asm: bool = typer.Option(
+        False, "--asm", help="Also show the raw disassembly under each function."
+    ),
+) -> None:
+    """Plain-language walkthrough of a binary: for each significant function, what it
+    does in everyday words (reads input, compares a value, runs a shell, prints a file),
+    who calls it, and the dangerous calls / magic constants / format-string sinks it
+    contains. Static only (never runs the target). Raw assembly is hidden unless --asm."""
+    from core.explain import run_explain
+
+    report = run_explain(str(binary), want_asm=show_asm)
+
+    if as_json:
+        console.print_json(data=dataclasses.asdict(report))
+    else:
+        from cli.render import render_explain
+
+        render_explain(report, console, want_asm=show_asm)
+
+
+@app.command()
 def eval(
     keep: bool = typer.Option(
         False, "--keep", help="Keep the compiled corpus binaries instead of a temp dir."

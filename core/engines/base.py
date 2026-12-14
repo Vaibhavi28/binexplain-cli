@@ -57,6 +57,7 @@ class ReconEngine(Protocol):
     # Backends that cannot analyze (e.g. the rz-bin fallback) return False/empties.
     def analyze(self) -> bool: ...  # run bounded code analysis; True if it ran
     def xrefs_to(self, addr: int) -> list[int]: ...  # caller instruction addresses
+    def functions(self) -> list[dict]: ...  # analyzed functions (needs analyze())
     def function_info(self, addr: int) -> dict: ...  # {"name","offset","size"} or {}
     def function_disasm(self, addr: int) -> list[dict]: ...  # ops: {offset,disasm/opcode}
     def close(self) -> None: ...
