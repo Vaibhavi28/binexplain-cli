@@ -24,6 +24,10 @@ analysis = [
 symbolic = [
     "angr>=9.2",
 ]
+# The interactive REPL's inline ghost-text; it degrades to plain input() without this.
+repl = [
+    "prompt_toolkit>=3.0",
+]
 dev = [
     "pytest>=8.0",
     "ruff>=0.6",
@@ -62,7 +66,7 @@ ignore = [
 
 [tool.ruff.lint.per-file-ignores]
 # Tests run trusted, locally compiled fixtures and assert freely.
-"tests/**" = ["S101", "S603", "S607"]
+"tests/**" = ["S101", "S603", "S607", "S324", "S105"]
 # The eval harness compiles its OWN corpus sources with gcc (trusted, fixed argv).
 "core/eval/harness.py" = ["S603", "S607"]
 
