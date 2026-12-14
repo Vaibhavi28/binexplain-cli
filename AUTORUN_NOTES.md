@@ -75,6 +75,29 @@ per call, newest first. Earlier runs' notes are preserved below this section.
 - md5/sha1 are legitimate here (identification/cracking), so `S324`/`S105` are ignored in
   `tests/**` only. Renderers `render_decode`/`render_identify`. 22 tests. Suite 148→170.
 
+## Feature 4 — Phase 6: REPL + ghost-text (`binexplain repl`)
+
+- **New `core/repl/` (logic) + `cli/repl.py` (shell) + `repl` command.** The binary is loaded
+  once; `recon`, `classify`, `explain`, `decode`, `identify`, `solve` reuse the cached state
+  (recon/classification/explain are memoised on the session). Ghost-text `suggest_next()`
+  proposes the likely next command from findings + history (empty → recon; a format-string
+  sink or a solvable top archetype or a win target → solve; otherwise explain, then solve).
+- **Decision — split logic from TTY so dispatch/suggestion are unit-tested without a
+  terminal** (per the task). `core.repl.dispatch`/`suggest_next` are pure and return structured
+  `ReplResult`s; `cli/repl.py` only does terminal I/O. 13 tests cover dispatch + ghost-text;
+  none drive the interactive prompt.
+- **Decision — suggestion keys on real state, not command history.** `classify` runs recon
+  internally without the user typing `recon`, so the "start with recon" suggestion checks
+  `session.report is None`, not `"recon" in history` — otherwise it would loop forever
+  suggesting recon after a `classify`.
+- **Decision — prompt_toolkit is optional and TTY-gated.** Inline greyed ghost-text (accept
+  with →) is used only when stdin/stdout are both a TTY and prompt_toolkit imports; piped
+  input or a missing dep degrades to a printed `[hint]` line + plain `input()`, so scripted
+  use and tests work. Added a `repl` optional-dependency group; any terminal-backend failure
+  is caught and degrades rather than crashing.
+- Renderer lives in `cli/repl.py`. Suite 170→183, ruff clean. README updated with all four
+  new commands.
+
 ---
 
 # AUTORUN_NOTES — Phase 3 (dynamic analysis)
