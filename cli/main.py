@@ -117,6 +117,34 @@ def dynamic(
 
 
 @app.command()
+def explain(
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="Path to the target binary."
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit structured JSON instead of a human view."
+    ),
+    show_asm: bool = typer.Option(
+        False, "--asm", help="Also show the raw disassembly under each function."
+    ),
+) -> None:
+    """Plain-language walkthrough of a binary: for each significant function, what it
+    does in everyday words (reads input, compares a value, runs a shell, prints a file),
+    who calls it, and the dangerous calls / magic constants / format-string sinks it
+    contains. Static only (never runs the target). Raw assembly is hidden unless --asm."""
+    from core.explain import run_explain
+
+    report = run_explain(str(binary), want_asm=show_asm)
+
+    if as_json:
+        console.print_json(data=dataclasses.asdict(report))
+    else:
+        from cli.render import render_explain
+
+        render_explain(report, console, want_asm=show_asm)
+
+
+@app.command()
 def eval(
     keep: bool = typer.Option(
         False, "--keep", help="Keep the compiled corpus binaries instead of a temp dir."
@@ -293,6 +321,90 @@ def solve(
         from cli.render import render_solve
 
         render_solve(sr, console, script_path=str(output) if output else None)
+
+
+@app.command()
+def decode(
+    data: str = typer.Argument(..., help="The string/blob to auto-decode."),
+    as_json: bool = typer.Option(False, "--json", help="Emit structured JSON."),
+) -> None:
+    """Auto-detect and peel common encodings (base64, hex, URL, rot13, gzip/zlib),
+    chaining obvious layers, and fall back to a single-byte-XOR brute force when nothing
+    standard matches. Deterministic and instant — no network, no guessing a solve."""
+    from core.decode import auto_decode
+
+    result = auto_decode(data)
+    if as_json:
+        console.print_json(data=dataclasses.asdict(result))
+    else:
+        from cli.render import render_decode
+
+        render_decode(result, console)
+
+
+@app.command()
+def identify(
+    data: str = typer.Argument(..., help="A string, hash, or a path to a file to identify."),
+    crack: bool = typer.Option(
+        False, "--crack", help="Also try a small wordlist against a plain hex hash (opt-in)."
+    ),
+    wordlist: Path = typer.Option(
+        None, "--wordlist", exists=True, readable=True,
+        help="Wordlist file for --crack (one word per line); uses a tiny built-in list if omitted.",
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit structured JSON."),
+) -> None:
+    """Identify what a blob is: likely hash type (by length/format), file type (by magic
+    bytes), and which encodings it carries. Pass --crack to try a small wordlist against a
+    plain unsalted hex hash (graceful skip for salted/crypt hashes)."""
+    from core.decode import crack_hash
+    from core.decode import identify as run_identify
+
+    path = Path(data)
+    if path.exists() and path.is_file():
+        raw = path.read_bytes()
+        result = run_identify(raw, source=str(path), is_file=True)
+    else:
+        result = run_identify(data, source="<string>")
+
+    crack_res = None
+    if crack:
+        words = None
+        if wordlist is not None:
+            words = [
+                w.strip()
+                for w in wordlist.read_text(errors="replace").splitlines()
+                if w.strip()
+            ]
+        crack_res = crack_hash(data.strip(), wordlist=words)
+
+    if as_json:
+        payload = dataclasses.asdict(result)
+        if crack_res is not None:
+            payload["crack"] = dataclasses.asdict(crack_res)
+        console.print_json(data=payload)
+    else:
+        from cli.render import render_identify
+
+        render_identify(result, console, crack=crack_res)
+
+
+@app.command()
+def repl(
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="Path to the target binary (loaded once)."
+    ),
+    no_fire: bool = typer.Option(
+        False, "--no-fire", help="In-REPL `solve` only generates scripts (does not run the target)."
+    ),
+) -> None:
+    """Interactive workbench: load the binary once, then run recon / classify / explain /
+    decode / identify / solve without reloading, keeping state between commands. Shows
+    ghost-text suggesting the likely next step (e.g. `solve` once a bug is found). Uses
+    prompt_toolkit for inline suggestions when installed, with a plain-input fallback."""
+    from cli.repl import run_repl
+
+    run_repl(str(binary), console, fire=not no_fire)
 
 
 @app.command()
