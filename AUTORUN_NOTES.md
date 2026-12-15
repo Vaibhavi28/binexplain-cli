@@ -321,3 +321,66 @@ Environment specifics:
   observations are **facts**, reachability/leak hypotheses stay labelled as such
   (principle 3).
 - The symbolic leak-finder has a **hard timeout** and a graceful fallback (principle 4/5).
+
+---
+
+# AUTORUN_NOTES — better output (branch `feat/better-output`)
+
+Unattended run off `master`. Two output improvements, one PR, not merged. Newest first.
+
+## Job 2 — richer `explain` (the main ask)
+
+**Goal:** stop `explain` being a thin bullet summary. Show real decompiled pseudocode per
+significant function, annotated in plain English, pointing at the exact bug line, and lead
+with the bug + exploit path. Keep `--asm`. Degrade gracefully (never crash) when no
+decompiler backend exists (principle 6).
+
+**Decisions:**
+- **Stand on a real decompiler, never write one (principle 1).** Added `decompile()` to the
+  engine interface (`core/engines/base.py`). `RzPipeEngine.decompile` tries `pdg` (rz-ghidra
+  — the actual Ghidra decompiler) then `pdc` (rizin's built-in pseudo-C), in quality order;
+  `RzBinEngine` returns None. A last-resort **Ghidra-headless** backend (`core/engines/
+  ghidra.py` + bundled Jython post-script `ghidra_decompile.py`) drives `analyzeHeadless`
+  on a throwaway project when no rizin decompiler is present and a Ghidra install is found
+  (`$GHIDRA_HOME`/`$GHIDRA_INSTALL_DIR`/PATH). All bounded by hard timeouts, static parse
+  only, fixed argv, no shell (untrusted-binary hygiene).
+- **Backend chosen ONCE per binary** via `PseudocodeSource.resolve` (`core/explain/
+  decompiler.py`), probing on `main()` so a missing plugin is not re-probed for every
+  function. rizin path is lazy per-function; Ghidra path decompiles everything in one run.
+- **Annotations are layered, not decompiled (keeps principle 1 clean).** `_annotate` ties
+  each already-detected behaviour (reader/exec/copy/format-sink calls, magic-constant
+  gates) to the pseudocode line it appears on by textual match, marking the true bug lines
+  (`is_bug`) with a `>>>` gutter marker and `↳` plain-English notes. If a line can't be
+  located the bullet still carries the address — best-effort, never wrong.
+- **Lead with the bug + exploit path** sourced from the SAME Phase-1 classifier
+  (`_build_exploit_path` calls `core.archetypes.classify`) — no second detection engine.
+  Rendered as a clearly-labelled ranked HYPOTHESIS (principles 3/4).
+- **Graceful degradation:** `ExplainReport.decompiler == ""` → a note tells the user how to
+  install rz-ghidra / use `pdc` / put Ghidra on PATH, and the (now richer, exploit-path-led)
+  summary is still shown. The CI box here has NO decompiler, so this is the live path; the
+  backend-present path is proven by a stub test + a manual stub demo for the PR before/after.
+- **Model:** added `CodeAnnotation`, and `pseudocode`/`code_annotations` per function plus
+  `decompiler`/`exploit_path` on the report. JSON-clean like every other phase.
+
+## Job 1 — flag clarity on solve
+
+**Goal:** a flag captured from a LOCAL run is a planted placeholder, not the real CTF flag;
+never let anyone mistake it for real, and never let "no local flag" read as failure.
+
+**Decisions:**
+- Pure render-layer change (`cli/render._render_flag`), keyed off `ExploitResult.target`
+  (`local:...` vs `remote:...`) — the core already carried the provenance; no core change.
+- Local solve + flag → a "LOCAL TEST — placeholder flag" panel: shows the planted
+  `flag{BX_LOCAL_VERIFY_...}` token, says plainly it is NOT the real flag, and gives the
+  exact remote re-run (`python3 exploit.py REMOTE HOST=<ip> PORT=<port>`).
+- Local solve + no flag → a green "VERIFIED" panel: mechanism proven, "no local flag … NOT
+  a failure", same remote pointer. Remote solve + flag → the real FLAG banner (unchanged
+  meaning). Remote + no flag → "Shell confirmed on the remote target".
+- Verified live: `solve ./where_we_jmping` captures `flag{BX_LOCAL_VERIFY_...}` and renders
+  the placeholder panel (principle 4 — a real captured flag).
+
+## Tests / lint
+- `tests/test_render_flag.py` (Feature 1), `tests/test_explain_pseudocode.py` (Feature 2:
+  source selection, lazy fetch, annotation-to-bug-line, render, degraded lead),
+  `tests/test_ghidra_backend.py` (detection + log parse, no Ghidra needed). Full suite
+  218 passed; `ruff check .` clean. The Jython post-script is ruff-excluded (Py2.7 target).

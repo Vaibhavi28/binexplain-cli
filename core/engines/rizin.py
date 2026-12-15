@@ -136,6 +136,22 @@ class RzPipeEngine:
         ops = data.get("ops") if isinstance(data, dict) else None
         return [o for o in ops if isinstance(o, dict)] if isinstance(ops, list) else []
 
+    # Preference order for decompiler plugins: rz-ghidra (the real Ghidra decompiler,
+    # highest quality) then rizin's built-in "pdc" pseudo-C. Each is optional and only
+    # present if the plugin is installed; a missing command simply yields nothing and we
+    # fall through. Never raises (engine contract).
+    _DECOMPILERS = (("pdg", "rz-ghidra (pdg)"), ("pdc", "rizin (pdc)"))
+
+    def decompile(self, addr: int) -> tuple[str, str] | None:
+        for cmd, label in self._DECOMPILERS:
+            try:
+                out = self._rz.cmd(f"{cmd} @ {addr}")
+            except Exception:
+                out = None
+            if out and out.strip():
+                return label, out
+        return None
+
     def close(self) -> None:
         try:
             self._rz.quit()
@@ -213,6 +229,9 @@ class RzBinEngine:
 
     def function_disasm(self, addr: int) -> list[dict]:
         return []
+
+    def decompile(self, addr: int) -> tuple[str, str] | None:
+        return None  # rz-bin is a static bin-parser: no decompiler
 
     def close(self) -> None:
         return None

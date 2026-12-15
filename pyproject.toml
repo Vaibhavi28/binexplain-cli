@@ -46,6 +46,9 @@ packages = ["core", "cli"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+# A Ghidra post-script that runs under Ghidra's embedded Jython (Python 2.7), never under
+# our CPython — it must stay 2.7-valid, so the py3-modernising / idiom rules don't apply.
+extend-exclude = ["core/engines/ghidra_decompile.py"]
 
 [tool.ruff.lint]
 # Security (S) rules are on: the engine parses UNTRUSTED binaries, so subprocess

@@ -39,6 +39,21 @@ class MagicConstant:
 
 
 @dataclass
+class CodeAnnotation:
+    """A plain-language note tied to one line of decompiled pseudocode.
+
+    ``line`` indexes into :attr:`FunctionExplanation.pseudocode`. ``is_bug`` marks the
+    line where the vulnerability actually lives, so the renderer can point a beginner at
+    the exact spot (CLAUDE.md principle 2 — evidence nailed to a location).
+    """
+
+    line: int  # 0-based index into the function's pseudocode lines
+    note: str  # plain-English explanation of what this line does / why it matters
+    kind: str = "note"  # bug | gate | reader | exec | copy | file | note
+    is_bug: bool = False
+
+
+@dataclass
 class FunctionExplanation:
     """A single function, explained for a human."""
 
@@ -55,6 +70,10 @@ class FunctionExplanation:
     fmt_sinks: list[int] = field(default_factory=list)  # addrs of format-string sinks
     magic_constants: list[MagicConstant] = field(default_factory=list)
     strings: list[str] = field(default_factory=list)  # string literals it references
+    pseudocode: list[str] = field(default_factory=list)  # decompiled C-like lines (if a
+    #                                                       decompiler backend is available)
+    code_annotations: list[CodeAnnotation] = field(default_factory=list)  # notes tied to
+    #                                                                       pseudocode lines
     asm: list[str] = field(default_factory=list)  # raw disasm lines (only when requested)
 
 
@@ -65,6 +84,10 @@ class ExplainReport:
     schema_version: int = SCHEMA_VERSION
     path: str = ""
     engine: str = ""
+    decompiler: str = ""  # backend that produced the pseudocode (e.g. "rz-ghidra (pdg)"),
+    #                       or "" when none is installed and we fell back to a summary
+    exploit_path: list[str] = field(default_factory=list)  # lead: the bug and how you'd
+    #                                                         exploit it (hypothesis, ranked)
     overview: list[str] = field(default_factory=list)  # whole-binary plain-English summary
     functions: list[FunctionExplanation] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)  # degradation / partial channel
