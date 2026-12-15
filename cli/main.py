@@ -386,14 +386,19 @@ def solve(
 @app.command()
 def decode(
     data: str = typer.Argument(..., help="The string/blob to auto-decode."),
+    xor_key: str = typer.Option(
+        None, "--xor-key", help="Apply this repeating-key XOR first (known multi-byte key)."
+    ),
     as_json: bool = typer.Option(False, "--json", help="Emit structured JSON."),
 ) -> None:
-    """Auto-detect and peel common encodings (base64, hex, URL, rot13, gzip/zlib),
-    chaining obvious layers, and fall back to a single-byte-XOR brute force when nothing
-    standard matches. Deterministic and instant — no network, no guessing a solve."""
+    """Auto-detect and peel common encodings (base64/32/58/85, hex, URL, HTML entities,
+    quoted-printable, gzip/zlib/bzip2/xz, rot-N/Atbash/ROT47/A1Z26/Morse), chaining obvious
+    layers, and fall back to ranked classical-cipher and XOR guesses when nothing standard
+    matches. Keyed artifacts (JWT, PGP, ciphertext) are named, not fake-decoded. Each step
+    prints the equivalent Linux one-liner as a learning aid. Deterministic and instant."""
     from core.decode import auto_decode
 
-    result = auto_decode(data)
+    result = auto_decode(data, xor_key=xor_key)
     if as_json:
         console.print_json(data=dataclasses.asdict(result))
     else:

@@ -90,4 +90,5 @@ class ExplainReport:
     #                                                         exploit it (hypothesis, ranked)
     overview: list[str] = field(default_factory=list)  # whole-binary plain-English summary
     functions: list[FunctionExplanation] = field(default_factory=list)
+    encoded_strings: list = field(default_factory=list)  # EncodedFinding (core.decode)
     notes: list[str] = field(default_factory=list)  # degradation / partial channel
