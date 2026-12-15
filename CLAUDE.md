@@ -30,6 +30,8 @@ Two products, ONE shared core:
 
 5. **Speed discipline.** Deterministic + instant -> hot path. Probabilistic + slow (LLM, hash cracking, symbolic execution) -> explicit opt-in, OUT of the hot path. A slow call in the default run kills the tool for live CTF.
 
+6. **Never fail silently.** On ANY binary, the tool must always return something useful — recon, classification, a plain-language explain, and an honest next-step — even when it can't auto-solve. It may not solve every binary, but it must never crash, hang, or return nothing. An honest "unsolved: <blocker>" plus a human-readable path is a success, not a failure.
+
 ## Architecture
 
 ```
