@@ -157,6 +157,7 @@ class ReconReport:
     win_candidates: list[Symbol] = field(default_factory=list)
     sections: list[Section] = field(default_factory=list)
     strings: list[InterestingString] = field(default_factory=list)
+    encoded_strings: list = field(default_factory=list)  # EncodedFinding (core.decode)
     gadgets: list[Gadget] = field(default_factory=list)
     gadgets_searched: bool = False  # distinguishes "ran, none found" from "not run"
     reader_call_sites: list[ReaderCallSite] = field(default_factory=list)

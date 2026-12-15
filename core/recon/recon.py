@@ -12,6 +12,7 @@ import os
 import stat
 from dataclasses import dataclass
 
+from core.decode import scan_encoded
 from core.engines.base import EngineUnavailable
 from core.engines.rizin import open_engine
 
@@ -154,7 +155,14 @@ def run_recon(path: str, opts: ReconOptions | None = None) -> ReconReport:
             report.symbols, report.win_candidates = extract_symbols(syms)
 
             report.sections = extract_sections(_guard(report, "sections", eng.sections) or [])
-            report.strings = extract_strings(_guard(report, "strings", eng.strings) or [])
+            raw_strings = _guard(report, "strings", eng.strings) or []
+            report.strings = extract_strings(raw_strings)
+            # Scan the *raw* strings (not just the categorized subset) for encoded/keyed
+            # content — a base64 blob is never in the "interesting" categories, so it would
+            # otherwise be invisible. Deterministic + instant, so hot-path safe (principle 5).
+            report.encoded_strings = _guard(
+                report, "encoded-scan", lambda: scan_encoded(raw_strings)
+            ) or []
 
             gadgets, searched = find_gadgets(eng, opts.full_gadgets)
             report.gadgets = gadgets

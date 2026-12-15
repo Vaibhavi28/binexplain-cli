@@ -71,6 +71,7 @@ def render_report(report: ReconReport, console: Console) -> None:
     _render_symbols(report, console)
     _render_sections(report, console)
     _render_strings(report, console)
+    _render_encoded_strings(getattr(report, "encoded_strings", []), console)
     _render_gadgets(report, console)
     _render_notes(report, console)
 
@@ -175,6 +176,26 @@ def _render_strings(report: ReconReport, console: Console) -> None:
     for s in sorted(report.strings, key=lambda x: x.category):
         t.add_row(s.category, _hex(s.vaddr), s.section or "", s.value)
     console.print(t)
+
+
+def _render_encoded_strings(findings: list, console: Console) -> None:
+    """Surface strings inside the binary that look encoded/keyed, with decode commands."""
+    if not findings:
+        return
+    console.print("[bold]encoded / keyed strings[/bold] [dim](scanned from the binary's "
+                  "strings — decode commands included)[/dim]")
+    conf_style = {"high": "green", "medium": "yellow", "low": "dim"}
+    for fnd in findings:
+        addr = f"@ {fnd.vaddr:#x}" if fnd.vaddr is not None else ""
+        style = "red" if fnd.needs_key else conf_style.get(fnd.confidence, "white")
+        suffix = " [red](needs a key)[/red]" if fnd.needs_key else f" [dim]({fnd.confidence})[/dim]"
+        console.print(f"  [{style}]{fnd.encoding}[/{style}] {addr}{suffix}  {fnd.value!r}")
+        console.print(f"     [dim]{fnd.note}[/dim]")
+        if fnd.decoded_preview:
+            console.print(f"     [green]→ decodes to:[/green] {fnd.decoded_preview!r}")
+        if fnd.command and not fnd.needs_key:
+            console.print(f"     [green dim]decode with:[/green dim] [dim]{fnd.command}[/dim]")
+    console.print()
 
 
 def _render_gadgets(report: ReconReport, console: Console) -> None:
@@ -579,6 +600,8 @@ def render_explain(report, console: Console, *, want_asm: bool = False) -> None:
             console.print(f"  {line}")
         console.print()
 
+    _render_encoded_strings(getattr(report, "encoded_strings", []), console)
+
     if not report.functions:
         return
 
@@ -637,11 +660,23 @@ def render_decode(result, console: Console) -> None:
     console.print(
         Panel(repr(result.original), title="binexplain decode — input", title_align="left")
     )
+    if getattr(result, "key_needed", None) is not None:
+        k = result.key_needed
+        console.print(Panel(
+            f"[bold]{k.kind}[/bold] — a key/secret is required.\n{k.note}"
+            + (f"\n[dim]{k.preview}[/dim]" if k.preview else ""),
+            title="keyed artifact (not fake-decoded)", style="yellow", title_align="left",
+        ))
+        return
+
     if result.steps:
         console.print("[bold]Peeled these layers (outermost first):[/bold]")
         for i, step in enumerate(result.steps, 1):
             console.print(f"  {i}. [cyan]{step.codec}[/cyan] — {step.reason}")
             console.print(f"     [dim]{step.preview!r}[/dim]")
+            equiv = getattr(step, "equivalent", None)
+            if equiv:
+                console.print(f"     [green dim]equivalent:[/green dim] [dim]{equiv}[/dim]")
     else:
         console.print("[yellow]No standard encoding layer matched.[/yellow]")
 
@@ -652,6 +687,14 @@ def render_decode(result, console: Console) -> None:
         console.print(f"[bold]final bytes (hex)[/bold] [dim]{result.final_hex[:160]}"
                       f"{'…' if len(result.final_hex) > 160 else ''}[/dim]")
 
+    if getattr(result, "cipher_candidates", None):
+        console.print("[bold]top classical-cipher guesses[/bold] "
+                      "[dim](ranked by readability)[/dim]")
+        for c in result.cipher_candidates:
+            line = f"  [cyan]{c.cipher}[/cyan] (score {c.score}) [dim]{c.preview!r}[/dim]"
+            console.print(line)
+            if c.equivalent:
+                console.print(f"    [green dim]equivalent:[/green dim] [dim]{c.equivalent}[/dim]")
     if result.xor_candidates:
         console.print("[bold]top single-byte-XOR guesses[/bold]")
         for c in result.xor_candidates:
