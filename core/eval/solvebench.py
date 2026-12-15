@@ -500,6 +500,98 @@ def run_solve_bench(
     return report
 
 
+@dataclass
+class RateStats:
+    """Mean / lowest / highest of a set of per-run rates (the spread across seeds)."""
+
+    mean: float
+    lowest: float
+    highest: float
+    n: int
+
+    @classmethod
+    def of(cls, rates: list[float]) -> RateStats:
+        if not rates:
+            return cls(0.0, 0.0, 0.0, 0)
+        return cls(sum(rates) / len(rates), min(rates), max(rates), len(rates))
+
+
+@dataclass
+class AggregateSolveReport:
+    """The result of running the solve benchmark across several seeds and averaging.
+
+    Every seed compiles the SAME shaped corpus (same archetypes, same count per archetype),
+    so each run's per-archetype and overall denominators are identical — the mean of the
+    per-run rates is therefore the honest average solve rate, and ``lowest`` / ``highest``
+    show the seed-to-seed spread (how much the randomised layout moves the result)."""
+
+    seeds: list[int] = field(default_factory=list)
+    reports: list[SolveBenchReport] = field(default_factory=list)
+
+    @property
+    def runs(self) -> int:
+        return len(self.reports)
+
+    def overall_rates(self) -> list[float]:
+        """Each run's overall solve rate, in seed order."""
+        return [r.solve_rate for r in self.reports]
+
+    def overall_stats(self) -> RateStats:
+        return RateStats.of(self.overall_rates())
+
+    def archetype_rates(self) -> dict[str, list[float]]:
+        """archetype -> each run's solve rate for it, in seed order."""
+        out: dict[str, list[float]] = {a: [] for a in SOLVE_ARCHETYPES}
+        for r in self.reports:
+            for arch, (solved, total) in r.by_archetype().items():
+                out[arch].append(solved / total if total else 0.0)
+        return out
+
+    def archetype_stats(self) -> dict[str, RateStats]:
+        return {a: RateStats.of(rates) for a, rates in self.archetype_rates().items()}
+
+
+def run_aggregate_solve_bench(
+    out_dir: Path,
+    seeds: list[int],
+    timeout_s: float = 120.0,
+) -> AggregateSolveReport:
+    """Run the solve benchmark once per seed and collect the reports for averaging.
+
+    Each seed gets its own subdirectory under ``out_dir`` so the compiled corpora do not
+    collide. Runs are sequential on purpose: the per-case timeout (principle 5) measures
+    real solve time, and overlapping runs on a small host would inflate it into false
+    timeouts, tainting the very rate we are trying to measure."""
+    agg = AggregateSolveReport(seeds=list(seeds))
+    for seed in seeds:
+        seed_dir = out_dir / f"seed-{seed}"
+        agg.reports.append(run_solve_bench(seed_dir, seed=seed, timeout_s=timeout_s))
+    return agg
+
+
+def format_aggregate_report(agg: AggregateSolveReport) -> str:
+    """A plain-text averaged solve-rate report: mean + lowest/highest spread across seeds,
+    per archetype and overall."""
+    lines: list[str] = []
+    seeds = ", ".join(str(s) for s in agg.seeds)
+    lines.append(f"SOLVE BENCHMARK (aggregate) — {agg.runs} runs   (seeds: {seeds})")
+    o = agg.overall_stats()
+    lines.append(
+        f"overall solve rate: mean {o.mean:.0%}   "
+        f"(lowest {o.lowest:.0%}, highest {o.highest:.0%})"
+    )
+    lines.append("")
+    lines.append(f"{'archetype':<18}{'mean':>8}{'lowest':>9}{'highest':>9}")
+    lines.append("-" * 44)
+    for arch, st in agg.archetype_stats().items():
+        lines.append(
+            f"{arch:<18}{st.mean:>7.0%}{st.lowest:>9.0%}{st.highest:>9.0%}"
+        )
+    lines.append("")
+    lines.append(f"{'overall':<18}{o.mean:>7.0%}{o.lowest:>9.0%}{o.highest:>9.0%}")
+    return "\n".join(lines)
+
+
 def format_solve_report(report: SolveBenchReport) -> str:
     """A plain-text solve-rate report (per archetype + overall) with every miss listed."""
     lines: list[str] = []
