@@ -61,6 +61,7 @@ NEVER fork the core. Web and CLI share one library. Two copies of detection logi
 - Review diffs before accepting. User owns planning/review; you do the typing.
 - Tests with pytest for every module. Commit per working increment with real messages (feat(recon): ...). Tag milestones.
 - Deterministic/fast work stays in the hot path; slow/probabilistic work is opt-in. Respect principle 5 in every design choice.
+- After every feature change, update the gitignored STUDY.md with any new concepts, techniques, or commands, in the same beginner-friendly style.
 
 ## Stack
 
