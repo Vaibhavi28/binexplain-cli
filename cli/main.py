@@ -174,7 +174,12 @@ def eval(
 @app.command()
 def bench(
     seed: int = typer.Option(
-        None, "--seed", help="Seed the generator for a reproducible corpus (default: random)."
+        None, "--seed", help="Seed the generator for a reproducible corpus (default: random; "
+        "with --runs, the first seed, defaulting to 1)."
+    ),
+    runs: int = typer.Option(
+        1, "--runs", min=1, help="Run this many consecutive seeds and average the solve "
+        "rate, reporting the lowest/highest across runs (the seed-to-seed spread)."
     ),
     timeout: float = typer.Option(
         120.0, "--timeout", help="Hard wall-clock seconds per binary before counting a miss."
@@ -188,23 +193,40 @@ def bench(
     archetype, each with a unique sentinel flag) and measure the REAL end-to-end solve
     rate — a case counts only when `solve` captures that exact sentinel. Reports solve rate
     per archetype and overall, plus every miss with its honest blocker. This EXECUTES the
-    targets; it is separate from the classification `eval`."""
+    targets; it is separate from the classification `eval`.
+
+    With --runs N, runs N consecutive seeds (starting at --seed, or 1) and reports the mean
+    solve rate per archetype and overall, plus the lowest and highest across the runs."""
     import tempfile
     from pathlib import Path as _Path
 
-    from core.eval import format_solve_report, run_solve_bench
+    from core.eval import (
+        format_aggregate_report,
+        format_solve_report,
+        run_aggregate_solve_bench,
+        run_solve_bench,
+    )
 
     out_dir = _Path(tempfile.mkdtemp(prefix="binexplain-solvebench-"))
     try:
-        report = run_solve_bench(out_dir, seed=seed, timeout_s=timeout)
+        if runs > 1:
+            start = seed if seed is not None else 1
+            seeds = list(range(start, start + runs))
+            agg = run_aggregate_solve_bench(out_dir, seeds=seeds, timeout_s=timeout)
+            if as_json:
+                console.print_json(data=dataclasses.asdict(agg))
+            else:
+                console.print(format_aggregate_report(agg))
+        else:
+            report = run_solve_bench(out_dir, seed=seed, timeout_s=timeout)
+            if as_json:
+                console.print_json(data=dataclasses.asdict(report))
+            else:
+                console.print(format_solve_report(report))
     except RuntimeError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from exc
 
-    if as_json:
-        console.print_json(data=dataclasses.asdict(report))
-    else:
-        console.print(format_solve_report(report))
     if keep:
         console.print(f"\n[dim]corpus kept in {out_dir}[/dim]")
 
