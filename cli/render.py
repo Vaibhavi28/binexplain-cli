@@ -396,6 +396,16 @@ def render_solve(sr, console: Console, *, script_path: str | None = None) -> Non
     if sr.ranked:
         ranked = ", ".join(f"{a} ({c})" for a, c in sr.ranked[:5])
         console.print(f"[bold]ranked archetypes[/bold] [dim]{ranked}[/dim]")
+    # If a verified solve came from a class that was NOT the classifier's top pick, say so
+    # plainly so the ranking line above is never read as "what solved it".
+    res = getattr(sr, "result", None)
+    if res is not None and res.outcome == "solved" and res.archetype:
+        classifier_top = sr.ranked[0][1] if sr.ranked else ""
+        if classifier_top == "solved" and len(sr.ranked) > 1:
+            console.print(
+                f"[green]solved via[/green] [bold]{res.archetype}[/bold] "
+                f"[dim](surfaced above the classifier's static ranking)[/dim]"
+            )
     if sr.confirmed_win_functions:
         wins = ", ".join(sr.confirmed_win_functions)
         console.print(f"[green]dynamic: confirmed flag-printer(s)[/green] [dim]{wins}[/dim]")
