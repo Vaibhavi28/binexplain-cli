@@ -26,7 +26,14 @@ from core.eval import (
     generate_solve_corpus,
     generate_variant,
 )
-from core.eval.solvebench import SolveBenchReport, SolveChallenge, SolveOutcome
+from core.eval.solvebench import (
+    AggregateSolveReport,
+    RateStats,
+    SolveBenchReport,
+    SolveChallenge,
+    SolveOutcome,
+    format_aggregate_report,
+)
 
 from .conftest import requires_gcc, requires_gdb, requires_pwntools
 
@@ -136,6 +143,98 @@ def test_format_report_is_readable_with_a_synthetic_report():
     assert "1/2" in text  # overall
     assert "missing gadget" in text  # the miss is listed with its blocker
     assert "seed: 42" in text
+
+
+# --- aggregate (run N seeds and average) --------------------------------------
+
+
+def _report_with(seed: int, solved_per_arch: dict[str, int], total_per_arch: int = 4):
+    """A synthetic SolveBenchReport where each archetype has ``total_per_arch`` cases, of
+    which ``solved_per_arch[arch]`` are solved. Lets the aggregate math be checked without
+    a toolchain."""
+    rep = SolveBenchReport(seed=seed)
+    for arch in SOLVE_ARCHETYPES:
+        solved = solved_per_arch.get(arch, 0)
+        for i in range(total_per_arch):
+            rep.outcomes.append(
+                SolveOutcome(
+                    name=f"{arch}_{i}", archetype=arch, expected_solvable=True,
+                    sentinel=f"flag{{{arch}_{i}}}", solved=i < solved,
+                    outcome="solved" if i < solved else "unsolved",
+                )
+            )
+    return rep
+
+
+def test_rate_stats_mean_lowest_highest():
+    st = RateStats.of([0.25, 0.5, 1.0])
+    assert st.n == 3
+    assert st.mean == pytest.approx((0.25 + 0.5 + 1.0) / 3)
+    assert st.lowest == 0.25
+    assert st.highest == 1.0
+
+
+def test_rate_stats_empty_is_zero():
+    st = RateStats.of([])
+    assert (st.mean, st.lowest, st.highest, st.n) == (0.0, 0.0, 0.0, 0)
+
+
+def test_aggregate_overall_mean_and_spread():
+    # Two runs: run A solves 2/4 of every archetype (12/24 = 50%); run B solves 4/4 of
+    # every archetype (24/24 = 100%). Overall mean 75%, lowest 50%, highest 100%.
+    all_arch = dict.fromkeys(SOLVE_ARCHETYPES, 2)
+    all_full = dict.fromkeys(SOLVE_ARCHETYPES, 4)
+    agg = AggregateSolveReport(
+        seeds=[1, 2],
+        reports=[_report_with(1, all_arch), _report_with(2, all_full)],
+    )
+    assert agg.runs == 2
+    assert agg.overall_rates() == pytest.approx([0.5, 1.0])
+    o = agg.overall_stats()
+    assert o.mean == pytest.approx(0.75)
+    assert o.lowest == pytest.approx(0.5)
+    assert o.highest == pytest.approx(1.0)
+
+
+def test_aggregate_per_archetype_mean_and_spread():
+    # ret2win: 4/4 then 2/4 -> mean 75%, spread 50%..100%. rop: 0/4 then 1/4 -> mean 12.5%.
+    agg = AggregateSolveReport(
+        seeds=[1, 2],
+        reports=[
+            _report_with(1, {"ret2win": 4, "rop": 0}),
+            _report_with(2, {"ret2win": 2, "rop": 1}),
+        ],
+    )
+    stats = agg.archetype_stats()
+    assert stats["ret2win"].mean == pytest.approx(0.75)
+    assert stats["ret2win"].lowest == pytest.approx(0.5)
+    assert stats["ret2win"].highest == pytest.approx(1.0)
+    assert stats["rop"].mean == pytest.approx(0.125)
+    assert stats["rop"].lowest == pytest.approx(0.0)
+    assert stats["rop"].highest == pytest.approx(0.25)
+    # every supported archetype is present in the per-archetype breakdown
+    assert set(stats) == set(SOLVE_ARCHETYPES)
+
+
+def test_format_aggregate_report_is_readable():
+    agg = AggregateSolveReport(
+        seeds=[1, 2, 3],
+        reports=[
+            _report_with(1, dict.fromkeys(SOLVE_ARCHETYPES, 4)),
+            _report_with(2, dict.fromkeys(SOLVE_ARCHETYPES, 2)),
+            _report_with(3, dict.fromkeys(SOLVE_ARCHETYPES, 3)),
+        ],
+    )
+    text = format_aggregate_report(agg)
+    assert "aggregate" in text
+    assert "3 runs" in text
+    assert "seeds: 1, 2, 3" in text
+    # overall mean of 100%, 50%, 75% = 75%, lowest 50%, highest 100%
+    assert "mean 75%" in text
+    assert "lowest 50%" in text
+    assert "highest 100%" in text
+    for arch in SOLVE_ARCHETYPES:
+        assert arch in text
 
 
 # --- generalisation regression tests (toolchain) ------------------------------

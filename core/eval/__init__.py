@@ -7,13 +7,17 @@ from .harness import CaseResult, EvalRun, predict, run_eval
 from .metrics import EvalMetrics, LabelMetrics, compute_metrics, format_report
 from .solvebench import (
     SOLVE_ARCHETYPES,
+    AggregateSolveReport,
+    RateStats,
     SolveBenchReport,
     SolveChallenge,
     SolveOutcome,
     compile_solve_challenge,
+    format_aggregate_report,
     format_solve_report,
     generate_solve_corpus,
     generate_variant,
+    run_aggregate_solve_bench,
     run_solve_bench,
 )
 
@@ -40,4 +44,9 @@ __all__ = [
     "generate_solve_corpus",
     "generate_variant",
     "run_solve_bench",
+    # aggregate (run N seeds and average, with the seed-to-seed spread)
+    "AggregateSolveReport",
+    "RateStats",
+    "format_aggregate_report",
+    "run_aggregate_solve_bench",
 ]
