@@ -15,6 +15,8 @@ venv/
 sandbox/           # throwaway dir for running untrusted binaries
 *.local
 .env
+# private, personal study notes — never commit or push
+STUDY.md
 
 # Heavy / downloaded artifacts — don't track
 libc-database/     # bundled libc db (fetch separately)
