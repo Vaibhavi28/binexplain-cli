@@ -18,7 +18,14 @@ from core.engines.base import EngineUnavailable
 from core.engines.rizin import open_engine
 from core.recon.tables import DANGEROUS_IMPORTS, READER_IMPORTS
 
-from .models import CallOut, ExplainReport, FunctionExplanation, MagicConstant
+from .decompiler import PseudocodeSource
+from .models import (
+    CallOut,
+    CodeAnnotation,
+    ExplainReport,
+    FunctionExplanation,
+    MagicConstant,
+)
 
 # Compiler/runtime scaffolding we never bother a human with.
 _SKIP_FUNCS = frozenset(
@@ -115,7 +122,38 @@ def _func_at(functions: list[dict], addr: int) -> dict | None:
     return None
 
 
-def _explain_function(engine, fn: dict, functions: list[dict]) -> FunctionExplanation:
+def _build_exploit_path(path: str, report: ExplainReport) -> list[str]:
+    """Lead with the bug and how you'd exploit it, sourced from the Phase 1 classifier so
+    explain stands on the SAME core as `analyze` (no second detection engine). A ranked
+    hypothesis, labelled as one (principles 1, 3, 4). Never raises."""
+    try:
+        from core.archetypes import classify
+        from core.recon import ReconOptions, run_recon
+
+        recon = run_recon(path, ReconOptions(disasm=True))
+        result = classify(recon)
+    except Exception:
+        return []
+
+    lead: list[str] = []
+    top = result.candidates[0] if result.candidates else None
+    if top is not None:
+        lead.append(f"Most likely: {top.title} ({top.confidence} confidence) — {top.summary}")
+        for ev in top.evidence[:3]:
+            lead.append(f"  evidence: {ev.detail}")
+        if top.unknowns:
+            lead.append("  you still need to pin down: " + "; ".join(top.unknowns[:3]))
+        rest = [c.title for c in result.candidates[1:4]]
+        if rest:
+            lead.append("Also in play: " + ", ".join(rest))
+    for s in result.smells[:2]:
+        lead.append(f"Smell (unconfirmed): {s.detail}")
+    return lead
+
+
+def _explain_function(
+    engine, fn: dict, functions: list[dict], source: PseudocodeSource | None = None
+) -> FunctionExplanation:
     name = _display_name(fn.get("name", "?"))
     addr = fn.get("offset")
     exp = FunctionExplanation(name=name, vaddr=addr, size=fn.get("size"))
@@ -188,6 +226,15 @@ def _explain_function(engine, fn: dict, functions: list[dict]) -> FunctionExplan
     exp.is_win_target = _is_win_name(name)
     exp.reachable_only_by_hijack = exp.is_win_target and not callers and name != "main"
 
+    # Attach decompiled pseudocode (if a backend is available) and annotate the lines where
+    # the behaviours we found actually happen — "Ghidra-quality decompilation explained in
+    # plain English" is the tool's whole differentiator.
+    if source is not None and isinstance(addr, int):
+        lines = source.for_function(addr)
+        if lines:
+            exp.pseudocode = lines
+            exp.code_annotations = _annotate(exp, lines)
+
     exp.headline = _headline(exp)
     exp.details = _details(exp)
     return exp
@@ -231,6 +278,73 @@ def _details(exp: FunctionExplanation) -> list[str]:
     elif exp.callers:
         out.append("called by " + ", ".join(f"{c}()" for c in exp.callers))
     return out
+
+
+def _is_bug_call(c: CallOut) -> bool:
+    """Does this call site carry the actual vulnerability (vs merely being the prize)?"""
+    if c.kind == "format" and "SINK" in c.note:
+        return True  # printf(user) — format-string write/read primitive
+    if c.kind == "copy":
+        return True  # strcpy/memcpy with no bound
+    if c.kind == "reader" and c.target in DANGEROUS_IMPORTS:
+        return True  # gets / scanf("%s") — unbounded read into a fixed buffer
+    return False
+
+
+def _find_code_line(lines: list[str], needle: str, used: set[int]) -> int | None:
+    """First pseudocode line index containing ``needle`` that is not already annotated."""
+    for i, ln in enumerate(lines):
+        if i in used:
+            continue
+        if needle in ln:
+            return i
+    # Allow re-use of a line if every match is taken (still better than no anchor).
+    for i, ln in enumerate(lines):
+        if needle in ln:
+            return i
+    return None
+
+
+def _annotate(exp: FunctionExplanation, lines: list[str]) -> list[CodeAnnotation]:
+    """Tie each detected behaviour to the pseudocode line it happens on, so a beginner can
+    see *where* in the code the bug lives (CLAUDE.md principle 2). Best effort: a behaviour
+    whose line cannot be located is simply left unanchored (the summary bullet still has
+    the address)."""
+    anns: list[CodeAnnotation] = []
+    used: set[int] = set()
+    for c in exp.calls:
+        idx = _find_code_line(lines, c.target + "(", used)
+        if idx is None:
+            idx = _find_code_line(lines, c.target, used)
+        if idx is None:
+            continue
+        used.add(idx)
+        is_bug = _is_bug_call(c)
+        anns.append(
+            CodeAnnotation(
+                line=idx,
+                note=("⚑ BUG — " if is_bug else "") + c.note,
+                kind="bug" if is_bug else c.kind,
+                is_bug=is_bug,
+            )
+        )
+    for mc in exp.magic_constants:
+        idx = _find_code_line(lines, hex(mc.value), used)
+        if idx is None:
+            idx = _find_code_line(lines, str(mc.value), used)
+        if idx is None:
+            continue
+        used.add(idx)
+        anns.append(
+            CodeAnnotation(
+                line=idx,
+                note=f"gate: compares against {mc.value:#x} ({mc.value}) — the value the "
+                "challenge wants here",
+                kind="gate",
+            )
+        )
+    anns.sort(key=lambda a: a.line)
+    return anns
 
 
 def _significant(fn: dict) -> bool:
@@ -297,14 +411,26 @@ def run_explain(path: str, *, want_asm: bool = False) -> ExplainReport:
             if not functions:
                 report.notes.append("no functions were recovered from the binary")
                 return report
+            # Pick a decompiler backend once, probing on main() when we can find it, so a
+            # missing plugin is not re-probed for every function.
+            probe_addr = _probe_addr(functions)
+            source = PseudocodeSource.resolve(engine, path, probe_addr)
+            report.decompiler = source.label
             for fn in functions:
                 if not _significant(fn):
                     continue
-                exp = _explain_function(engine, fn, functions)
+                exp = _explain_function(engine, fn, functions, source)
                 if not want_asm:
                     exp.asm = []
                 if _worth_showing(exp):
                     report.functions.append(exp)
+            if not source.label:
+                report.notes.append(
+                    "no decompiler backend found — showing the plain-language summary only. "
+                    "For annotated pseudocode, install rz-ghidra (rizin's 'pdg'), use a rizin "
+                    "build with 'pdc', or put Ghidra's analyzeHeadless on PATH "
+                    "(or set $GHIDRA_HOME)."
+                )
     except EngineUnavailable as exc:
         report.notes.append(str(exc))
         return report
@@ -323,4 +449,16 @@ def run_explain(path: str, *, want_asm: bool = False) -> ExplainReport:
     report.functions.sort(key=_rank)
     win_funcs = [f for f in report.functions if f.is_win_target]
     report.overview = _overview(report, win_funcs)
+    report.exploit_path = _build_exploit_path(path, report)
     return report
+
+
+def _probe_addr(functions: list[dict]) -> int | None:
+    """The address to probe the decompiler on: prefer ``main``, else the first real func."""
+    for fn in functions:
+        if fn.get("name", "").endswith("main") and isinstance(fn.get("offset"), int):
+            return fn["offset"]
+    for fn in functions:
+        if _significant(fn) and isinstance(fn.get("offset"), int):
+            return fn["offset"]
+    return None
