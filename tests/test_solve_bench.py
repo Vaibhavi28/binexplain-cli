@@ -284,6 +284,21 @@ def test_solve_generated_var_overwrite_captures_sentinel(tmp_path):
 @requires_gcc
 @requires_gdb
 @requires_pwntools
+def test_solve_generated_format_string_captures_sentinel(tmp_path):
+    # The printf-loop GOT overwrite must solve deterministically: offset found by the
+    # direct %p sweep, %n write fired, flag drained and captured (not a scaffold, not a
+    # proven-but-empty shell). Guards the fix for the format_string benchmark flake.
+    ch, sr = _solve_generated("format_string", tmp_path)
+    assert sr.result is not None
+    assert sr.result.outcome == "solved", sr.result.summary
+    assert sr.result.archetype == "format_string"
+    assert sr.result.flag == ch.sentinel
+    assert sr.result.offset is not None  # the auto-detected format-arg offset
+
+
+@requires_gcc
+@requires_gdb
+@requires_pwntools
 def test_solve_generated_ret2libc_captures_sentinel(tmp_path):
     ch, sr = _solve_generated("ret2libc", tmp_path)
     assert sr.result is not None
