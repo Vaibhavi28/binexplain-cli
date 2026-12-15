@@ -128,10 +128,11 @@ _PIE = ("-fno-stack-protector", "-fPIE", "-pie", "-w")
 # A win routine that reveals the sentinel. A one-shot `cat flag.txt` printer is the
 # reliable capture path (the committed solve test uses it): the flag lands in the first
 # recv. A `system("/bin/sh")` win also pops a shell, but then depends on the flag command
-# running cleanly in that shell's cwd — here that occasionally yields a proven shell with
-# no flag line, which (rightly) does not count as a sentinel capture. So for the pure
-# control-flow archetypes we print the flag directly; the format-string loop uses a shell
-# because its loop re-enters the win and a one-shot printer would re-fire on empty stdin.
+# running cleanly in that shell's cwd — that occasionally yields a proven shell with no
+# flag line, which (rightly) does not count as a sentinel capture. So every generated win
+# prints the flag directly, including the format-string loop: re-firing the printer on the
+# loop's remaining iterations just prints the flag again (harmless — the scorer scans for
+# it), whereas racing a shell through those reads was the format-string benchmark's flake.
 _WIN_PRINT_FLAG = 'system("/bin/cat flag.txt");'
 
 
@@ -205,15 +206,17 @@ def _gen_format_string(rng: random.Random) -> list[SolveChallenge]:
         buf = rng.choice((96, 112, 128, 160))
         # The GOT overwrite needs two printf calls: one to perform the %n write, one
         # ("trigger") to land in win(). Three-plus iterations give that headroom; the
-        # classic "printf in a loop" shape. (The win pops a shell rather than cat-ing the
-        # flag: a shell cleanly consumes the loop's remaining reads while the flag command
-        # runs, whereas a one-shot cat re-fires on the leftover iterations and muddies the
-        # captured output — a firing artifact, not a solver limit.)
+        # classic "printf in a loop" shape. The win PRINTS the flag (like the ret2win
+        # variants) rather than popping a shell: the redirect is identical either way, but a
+        # printed flag lands directly in the tube — unbuffered stdout makes the sentinel the
+        # tool's first recv, with no shell to drive. (A shell win is still exercised by the
+        # solver's own shell-capture path; here we want the measurement to turn on the
+        # overwrite working, not on racing a shell through the loop's remaining reads.)
         reads = rng.choice((3, 4, 5))
         rsize = buf - 8
         src = (
             "#include <stdio.h>\n#include <stdlib.h>\n#include <unistd.h>\n"
-            f"void {wname}(void){{ system(\"/bin/sh\"); }}\n"
+            f"void {wname}(void){{ {_WIN_PRINT_FLAG} }}\n"
             "int main(void){\n"
             f"    {_SETUP}\n    char buf[{buf}];\n"
             f"    for (int i = 0; i < {reads}; i++) {{\n"
