@@ -3,7 +3,10 @@
 CLAUDE.md principle 1: we do not write a decompiler, we wrap one. When neither rz-ghidra
 (``pdg``) nor rizin's ``pdc`` is installed, but a full Ghidra distribution is on the box,
 we drive its ``analyzeHeadless`` runner against a throwaway project and let the bundled
-post-script (:mod:`core.engines.ghidra_decompile`) dump every function's pseudocode.
+post-script (``ghidra_decompile.java``) dump every function's pseudocode. The post-script
+is a Java GhidraScript that Ghidra compiles in-process: Ghidra 12.x dropped the embedded
+Jython interpreter, so a Python post-script would now need the heavyweight PyGhidra/Jep
+bridge, whereas a Java script needs nothing beyond the JDK Ghidra already requires.
 
 This is strictly opt-in / best-effort and OUT of any hot path: Ghidra analysis is slow,
 so it is only reached from ``explain`` (never ``analyze``) and only after the fast rizin
@@ -21,8 +24,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-# Delimiter the bundled post-script (ghidra_decompile.py, run by Ghidra's own Jython — we
-# never import it into CPython) prints before each function record. Kept in step with that
+# Delimiter the bundled post-script (ghidra_decompile.java, compiled and run by Ghidra —
+# we never build it ourselves) prints before each function record. Kept in step with that
 # script by hand; it is a fixed sentinel, not shared code.
 MARKER = "<<<BXFUNC>>>"
 
@@ -84,7 +87,7 @@ def decompile_all(path: str) -> dict[int, tuple[str, str]] | None:
     if headless is None:
         return None
 
-    script = Path(__file__).with_name("ghidra_decompile.py")
+    script = Path(__file__).with_name("ghidra_decompile.java")
     with tempfile.TemporaryDirectory(prefix="binexplain-ghidra-") as proj:
         argv = [
             headless, proj, "bxproj",

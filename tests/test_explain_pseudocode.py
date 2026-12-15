@@ -64,10 +64,15 @@ def test_source_resolves_rizin_backend_and_is_lazy():
     assert engine.calls.count(0x2000) == 1
 
 
-def test_source_degrades_when_no_backend():
+def test_source_degrades_when_no_backend(monkeypatch):
+    # Force the Ghidra fallback off too, so this deterministically exercises the
+    # "no decompiler anywhere" path whether or not Ghidra is installed on the box.
+    from core.engines import ghidra
+
+    monkeypatch.setattr(ghidra, "decompile_all", lambda _path: None)
     engine = _FakeEngine({})  # decompile() always returns None
     src = PseudocodeSource.resolve(engine, "/bin/true", probe_addr=0x1000)
-    assert src.label == ""  # no rizin decompiler and (on CI) no Ghidra
+    assert src.label == ""  # no rizin decompiler and no Ghidra
     assert src.for_function(0x1000) is None
 
 
