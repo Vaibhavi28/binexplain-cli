@@ -1,3 +1,72 @@
+# AUTORUN_NOTES — smart decode + encoded-content detection (branch `feat/smart-decode`)
+
+Unattended run off `master`. Four jobs, ONE PR, do NOT merge. Honor principle 6 (always
+return a useful read, never crash). Tests + ruff clean. Newest decisions first.
+
+## Scope delivered
+
+1. **Expanded decode (stdlib + hand-rolled).** `core/decode/decode.py`.
+   - **stdlib structural decoders, auto-peeled into the chain** (alongside the existing
+     base64/hex/url/rot13/gzip/zlib): base32, base85, Ascii85, URL-safe base64 (its own
+     `base64url` label), HTML entities (`html.unescape`), quoted-printable (`quopri`),
+     bzip2, xz/lzma. All shape-gated and accepted only when the output `_looks_decodable`,
+     so they never fire on arbitrary text.
+   - **hand-rolled (stdlib lacks):** base58 (Bitcoin alphabet), Morse, the rot-N (all 25
+     shifts)/ROT47/Atbash/A1Z26 brute, and multi-byte (repeating-key) XOR.
+   - **Ranking, not a wall of garbage.** Classical ciphers are bijections/transpositions
+     that "apply" to anything, so (like the historical rot13 rule) they are NEVER silently
+     chained: `cipher_candidates()` ranks them by readability and the single best one is
+     auto-applied only when it measurably beats the input (`_best_cipher_step`). When
+     nothing structural peels, decode shows the top ranked cipher + single-byte-XOR guesses.
+
+2. **Equivalent Linux command per step (learning aid).** `DecodeStep.equivalent`. Text
+   layers get an `echo -n '…' | tool` one-liner (base64/base32/hex/rot13); compression
+   layers get the piped tool hint (`… | gzip -d`, `bzip2 -d`, `xz -d`, `zlib-flate`). The
+   decoded RESULT is always shown; the command is a bonus, only where a clean one-liner
+   exists (verified: the base64/hex/rot13/rot47 commands reproduce the tool output exactly).
+
+3. **Encoded-content detection in recon/explain.** New `core/decode/scan.py` →
+   `scan_encoded(strings)` → `EncodedFinding`. Wired into `run_recon` (scans the *raw*
+   strings, not the categorized subset — a base64 blob is never "interesting" by category)
+   and `run_explain`; rendered by a shared `_render_encoded_strings` in both. Each hit
+   names the probable encoding, the string, its address, a decoded preview (when confident),
+   and the exact `binexplain decode '…'` to run (evidence-specific, principle 2).
+
+4. **Keyed artifacts: named, never fake-decoded** (principle 4). `detect_key_needed()`:
+   JWT (`eyJ….….…`), PEM/PGP `-----BEGIN …-----` blocks, and high-entropy raw ciphertext
+   (length multiple of 8, no magic). `decode` short-circuits to a plain-language panel
+   instead of dumping XOR garbage; scan marks them `needs_key` with no decode command.
+
+## Decisions / things that bit me (fixed)
+
+- **Scan must use TARGETED decoders, not the full `auto_decode` pipeline.** First pass ran
+  the whole pipeline for the decoded preview; on the C symbol `_ITM_deregisterTMCloneTable`
+  the pipeline's cipher auto-chain produced printable-but-gibberish output, so the symbol
+  was mislabeled "base64url, decodes to text." Fixed: `_targeted_decode` calls only the one
+  stdlib decoder the string's shape implies (reusing decode.py's `_try_*`, which enforce
+  exact charset + valid length + `_looks_decodable`). No more codec-label contamination.
+- **Multi-byte XOR crib-drag was too loose.** Accepting any key that made the blob printable
+  with ≥1 common word gave a spurious 4-byte key on plain English ("the secret password").
+  The crib always reproduces itself at its slot, so that proves nothing — now it accepts a
+  guessed key ONLY when the whole blob is printable AND a real `flag{…}` token emerges.
+  Also fixed a divisibility bug that skipped valid key lengths (3-byte "KEY" was missed).
+- **Ciphertext entropy threshold must be length-aware.** A 32-byte buffer caps at log2(32)=5
+  bits, so the initial 7.3-bit gate never fired; switched to entropy / log2(min(256,len)).
+- **Short + undecodable blobs are dropped** (the `_UNDECODED_MIN` gate) so ordinary long
+  identifiers ("initialization") are not mislabeled as encoded.
+
+## Tests
+- `tests/test_decode_smart.py` (27) — every new codec, cipher ranking, multi-byte XOR
+  round-trips, equivalent commands, keyed-artifact flagging, JSON-cleanliness, plain-text
+  regression.
+- `tests/test_scan_encoded.py` (11) — base64/base32/hex/JWT detection, dedup + ranking,
+  never-raises-on-garbage, `max_findings`.
+- `tests/test_encoded_in_recon.py` (4) — end-to-end: `run_recon`/`run_explain` on a compiled
+  binary with an embedded base64 flag + JWT; render smoke test. (engine+gcc gated.)
+- Full suite: 260 passed (was 218). ruff: all checks passed.
+
+---
+
 # AUTORUN_NOTES — format-string reliability (branch `fix/format-string-reliability`)
 
 Unattended run off `master`. Two jobs: (1) add a new design principle to CLAUDE.md; (2)
