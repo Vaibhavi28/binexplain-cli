@@ -433,12 +433,19 @@ def run_explain(path: str, *, want_asm: bool = False) -> ExplainReport:
                 if _worth_showing(exp):
                     report.functions.append(exp)
             if not source.label:
-                report.notes.append(
-                    "no decompiler backend found — showing the plain-language summary only. "
-                    "For annotated pseudocode, install rz-ghidra (rizin's 'pdg'), use a rizin "
-                    "build with 'pdc', or put Ghidra's analyzeHeadless on PATH "
-                    "(or set $GHIDRA_HOME)."
-                )
+                if source.unusable_backend:
+                    report.notes.append(
+                        f"{source.unusable_backend} ran but could not produce pseudocode "
+                        "aligned to this binary (it may be stripped or packed) — showing the "
+                        "plain-language summary only."
+                    )
+                else:
+                    report.notes.append(
+                        "no decompiler backend found — showing the plain-language summary "
+                        "only. For annotated pseudocode, install rz-ghidra (rizin's 'pdg'), "
+                        "use a rizin build with 'pdc', or put Ghidra's analyzeHeadless on "
+                        "PATH (or set $GHIDRA_HOME)."
+                    )
     except EngineUnavailable as exc:
         report.notes.append(str(exc))
         return report

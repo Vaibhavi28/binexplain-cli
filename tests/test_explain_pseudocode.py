@@ -40,14 +40,20 @@ class _FakeEngine:
 
     name = "fake"
 
-    def __init__(self, by_addr: dict[int, str]) -> None:
+    def __init__(
+        self, by_addr: dict[int, str], functions: list[dict] | None = None
+    ) -> None:
         self._by_addr = by_addr
+        self._functions = functions or []
         self.calls: list[int] = []
 
     def decompile(self, addr: int):
         self.calls.append(addr)
         text = self._by_addr.get(addr)
         return ("rz-ghidra (pdg)", text) if text else None
+
+    def functions(self) -> list[dict]:
+        return self._functions
 
 
 def test_source_resolves_rizin_backend_and_is_lazy():
@@ -73,7 +79,45 @@ def test_source_degrades_when_no_backend(monkeypatch):
     engine = _FakeEngine({})  # decompile() always returns None
     src = PseudocodeSource.resolve(engine, "/bin/true", probe_addr=0x1000)
     assert src.label == ""  # no rizin decompiler and no Ghidra
+    assert src.unusable_backend is None  # nothing even ran
     assert src.for_function(0x1000) is None
+
+
+def test_ghidra_addresses_rebased_into_engine_space(monkeypatch):
+    # Ghidra loads a PIE at image base 0x100000, so it reports main at 0x101229 while the
+    # recon engine reports 0x1229. The source must rebase so for_function(engine_addr) hits
+    # (the bug behind "decompiler: ghidra-headless" with no pseudocode rendered).
+    from core.engines import ghidra
+
+    dump = {
+        0x101229: ("main", _FAKE_MAIN),
+        0x101000: ("_init", "void _init(void)\n{\n  return;\n}\n"),
+    }
+    monkeypatch.setattr(ghidra, "decompile_all", lambda _path: dump)
+    engine = _FakeEngine(
+        {},  # no rizin decompiler -> falls through to Ghidra
+        functions=[{"offset": 0x1229, "name": "main"}, {"offset": 0x1000, "name": "sym._init"}],
+    )
+    src = PseudocodeSource.resolve(engine, "/bin/true", probe_addr=0x1229)
+    assert src.label == "ghidra-headless"
+    lines = src.for_function(0x1229)  # engine-space address, not Ghidra's 0x101229
+    assert lines and any("gets(" in ln for ln in lines)
+    assert src.for_function(0x101229) is None  # Ghidra's raw address must NOT resolve
+
+
+def test_ghidra_unusable_degrades_honestly(monkeypatch):
+    # Ghidra produced pseudocode, but nothing aligns (a stripped binary: no shared names).
+    # We must NOT claim the backend with an empty body — label stays "", and the honest
+    # note is carried on unusable_backend.
+    from core.engines import ghidra
+
+    dump = {0x101229: ("FUN_00101229", _FAKE_MAIN)}
+    monkeypatch.setattr(ghidra, "decompile_all", lambda _path: dump)
+    engine = _FakeEngine({}, functions=[{"offset": 0x1229, "name": "fcn.00001229"}])
+    src = PseudocodeSource.resolve(engine, "/bin/true", probe_addr=0x1229)
+    assert src.label == ""
+    assert src.unusable_backend == "ghidra-headless"
+    assert src.for_function(0x1229) is None
 
 
 def test_annotate_points_at_the_bug_lines():
