@@ -5,6 +5,17 @@ from __future__ import annotations
 from .corpus import LABELS, Challenge, builtin_corpus, corpus_by_label
 from .harness import CaseResult, EvalRun, predict, run_eval
 from .metrics import EvalMetrics, LabelMetrics, compute_metrics, format_report
+from .solvebench import (
+    SOLVE_ARCHETYPES,
+    SolveBenchReport,
+    SolveChallenge,
+    SolveOutcome,
+    compile_solve_challenge,
+    format_solve_report,
+    generate_solve_corpus,
+    generate_variant,
+    run_solve_bench,
+)
 
 __all__ = [
     "run_eval",
@@ -19,4 +30,14 @@ __all__ = [
     "LabelMetrics",
     "compute_metrics",
     "format_report",
+    # solve benchmark (end-to-end flag capture; separate from classification eval)
+    "SOLVE_ARCHETYPES",
+    "SolveBenchReport",
+    "SolveChallenge",
+    "SolveOutcome",
+    "compile_solve_challenge",
+    "format_solve_report",
+    "generate_solve_corpus",
+    "generate_variant",
+    "run_solve_bench",
 ]
