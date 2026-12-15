@@ -458,12 +458,8 @@ def render_exploit(result, console: Console, *, script_path: str | None = None) 
         for w in result.badchar_warnings:
             console.print(f"  [yellow]⚠[/yellow] {w}")
 
-    if result.outcome == Outcome.SOLVED.value and result.flag:
-        console.print(
-            Panel(Text(result.flag, style="green bold"), title="FLAG", title_align="left")
-        )
-    elif result.outcome == Outcome.SOLVED.value:
-        console.print("[green]shell confirmed (sentinel round-tripped)[/green]")
+    if result.outcome == Outcome.SOLVED.value:
+        _render_flag(result, console)
 
     if result.primitive:
         console.print(
@@ -485,16 +481,97 @@ def render_exploit(result, console: Console, *, script_path: str | None = None) 
         console.print(Panel(result.script, title="exploit.py", title_align="left"))
 
 
+def _is_local_target(target: str) -> bool:
+    """A solve fired at our own sandboxed process (``local:...``), not a live server."""
+    return not target.startswith("remote:")
+
+
+def _remote_hint(target: str) -> str:
+    """How to re-run the generated exploit against the real challenge server."""
+    host, port = "<ip>", "<port>"
+    if target.startswith("remote:"):
+        _, _, rest = target.partition("remote:")
+        h, _, p = rest.rpartition(":")
+        host, port = (h or host), (p or port)
+    return f"python3 exploit.py REMOTE HOST={host} PORT={port}"
+
+
+def _render_flag(result, console: Console) -> None:
+    """Render a verified solve's flag honestly (CLAUDE.md principle 4).
+
+    A local run fires at our OWN sandboxed copy with a planted placeholder flag — that
+    token is a verification sentinel, never the real CTF flag. We say so unmistakably and
+    point the user at REMOTE mode for the real one. A remote solve's flag IS the real flag.
+    """
+    local = _is_local_target(result.target)
+    hint = _remote_hint(result.target)
+
+    if result.flag and not local:
+        # Fired at the real service: this is the genuine flag.
+        console.print(Panel(Text(result.flag, style="green bold"), title="FLAG",
+                            title_align="left"))
+        return
+
+    if result.flag and local:
+        # Local verification: the captured token is a planted placeholder, not the flag.
+        body = Text()
+        body.append("captured (LOCAL PLACEHOLDER — not the real flag):\n", style="yellow bold")
+        body.append(result.flag + "\n\n", style="yellow")
+        body.append(
+            "This ran against a sandboxed copy of the binary with a dummy flag file we "
+            "planted, so the exploit mechanism is proven to work end-to-end. The REAL flag "
+            "lives on the challenge server — run the generated exploit against it:\n",
+            style="white",
+        )
+        body.append(f"  {hint}", style="cyan bold")
+        console.print(Panel(body, title="LOCAL TEST — placeholder flag",
+                            style="yellow", title_align="left"))
+        return
+
+    # Solved with no flag string (a shell sentinel round-tripped, or no local flag file).
+    body = Text()
+    if local:
+        body.append("Exploit mechanism VERIFIED locally", style="green bold")
+        body.append(
+            " — the payload worked against our sandboxed copy. There was no local flag to "
+            "capture (this is expected and NOT a failure). Get the real flag by firing the "
+            "generated exploit at the challenge server:\n",
+            style="white",
+        )
+        body.append(f"  {hint}", style="cyan bold")
+    else:
+        body.append("Shell confirmed on the remote target", style="green bold")
+        body.append(" (sentinel round-tripped) — you have code execution; grab the flag.",
+                    style="white")
+    console.print(Panel(body, title="VERIFIED", style="green", title_align="left"))
+
+
 def render_explain(report, console: Console, *, want_asm: bool = False) -> None:
-    """Render the plain-language ``explain`` walkthrough (Feature 2)."""
+    """Render the plain-language ``explain`` walkthrough (Feature 2).
+
+    Leads with the bug and the exploit path, then shows each significant function's
+    decompiled pseudocode annotated in plain English (pointing at the exact bug line).
+    """
+    deco = report.decompiler or "no decompiler"
     console.print(
         Panel(
-            f"[bold]{report.path}[/bold]  [dim]({report.engine or 'no engine'})[/dim]",
+            f"[bold]{report.path}[/bold]  [dim]({report.engine or 'no engine'} · "
+            f"decompiler: {deco})[/dim]",
             title="binexplain explain — plain-language walkthrough", title_align="left",
         )
     )
     for note in report.notes:
         console.print(f"[yellow]• {note}[/yellow]")
+
+    if report.exploit_path:
+        console.print(
+            "\n[bold]The bug & how you'd exploit it[/bold] "
+            "[dim]\\[HYPOTHESIS — ranked; static analysis underdetermines runtime][/dim]"
+        )
+        for line in report.exploit_path:
+            style = "dim" if line.startswith("  ") else "white"
+            console.print(f"  [{style}]{line.strip() if style == 'dim' else line}[/{style}]")
+        console.print()
 
     if report.overview:
         console.print("[bold]The short version[/bold]")
@@ -521,11 +598,38 @@ def render_explain(report, console: Console, *, want_asm: bool = False) -> None:
         if f.strings:
             shown = ", ".join(repr(s) for s in f.strings[:4])
             console.print(f"    [dim]strings: {shown}[/dim]")
+        if f.pseudocode:
+            _render_pseudocode(f, console)
         if want_asm and f.asm:
             console.print("    [dim]--- assembly ---[/dim]")
             for line in f.asm:
                 console.print(f"      [dim]{line}[/dim]")
         console.print()
+
+
+def _render_pseudocode(f, console: Console) -> None:
+    """Render a function's decompiled pseudocode with plain-English annotations beside the
+    lines they belong to, and a ``>>>`` marker on the exact bug line."""
+    by_line: dict[int, list] = {}
+    for a in f.code_annotations:
+        by_line.setdefault(a.line, []).append(a)
+    console.print("    [dim]--- decompiled (annotated) ---[/dim]")
+    width = len(str(len(f.pseudocode)))
+    for i, line in enumerate(f.pseudocode):
+        anns = by_line.get(i, [])
+        is_bug = any(a.is_bug for a in anns)
+        marker = "[red bold]>>>[/red bold]" if is_bug else "   "
+        num = f"[dim]{i + 1:>{width}}[/dim]"
+        code_style = "white" if anns else "dim"
+        console.print(f"    {marker} {num}  [{code_style}]{_escape(line)}[/{code_style}]")
+        for a in anns:
+            style = "red bold" if a.is_bug else "yellow"
+            console.print(f"        {'  ' * 0}[{style}]↳ {a.note}[/{style}]")
+
+
+def _escape(text: str) -> str:
+    """Rich treats ``[...]`` as markup; pseudocode is plain text, so neutralise it."""
+    return text.replace("[", "\\[")
 
 
 def render_decode(result, console: Console) -> None:

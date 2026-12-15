@@ -60,4 +60,8 @@ class ReconEngine(Protocol):
     def functions(self) -> list[dict]: ...  # analyzed functions (needs analyze())
     def function_info(self, addr: int) -> dict: ...  # {"name","offset","size"} or {}
     def function_disasm(self, addr: int) -> list[dict]: ...  # ops: {offset,disasm/opcode}
+    # Decompile one function to C-like pseudocode via a decompiler plugin (rz-ghidra's
+    # ``pdg``, or rizin's ``pdc``). Returns ``(backend_label, raw_text)`` or None when no
+    # decompiler is available. Backends without one (rz-bin) return None.
+    def decompile(self, addr: int) -> tuple[str, str] | None: ...
     def close(self) -> None: ...
