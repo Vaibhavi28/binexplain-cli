@@ -17,6 +17,7 @@ from pathlib import Path
 
 import pytest
 
+from core.engines import ghidra as _ghidra
 from core.engines.base import probe_engines
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures"
@@ -26,6 +27,10 @@ requires_engine = pytest.mark.skipif(
     reason="no rizin backend (rizin / rz-bin / rzpipe) available",
 )
 requires_gcc = pytest.mark.skipif(shutil.which("gcc") is None, reason="gcc not available")
+requires_ghidra = pytest.mark.skipif(
+    not _ghidra.available(),
+    reason="Ghidra headless (analyzeHeadless) not on PATH / $GHIDRA_INSTALL_DIR",
+)
 requires_gdb = pytest.mark.skipif(shutil.which("gdb") is None, reason="gdb not available")
 requires_angr = pytest.mark.skipif(
     importlib.util.find_spec("angr") is None, reason="angr not installed"

@@ -9,6 +9,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/.." && pwd)"
 
 bash "$here/install-rizin.sh"
+# Ghidra headless is the decompiler backend that powers `explain`'s annotated-pseudocode
+# mode (the static rizin release ships no pdg/pdc); see install-ghidra.sh.
+bash "$here/install-ghidra.sh"
 
 echo "Installing Python deps (editable package + dev + rzpipe) ..."
 python -m pip install --upgrade pip
