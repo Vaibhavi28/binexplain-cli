@@ -172,6 +172,44 @@ def eval(
 
 
 @app.command()
+def bench(
+    seed: int = typer.Option(
+        None, "--seed", help="Seed the generator for a reproducible corpus (default: random)."
+    ),
+    timeout: float = typer.Option(
+        120.0, "--timeout", help="Hard wall-clock seconds per binary before counting a miss."
+    ),
+    keep: bool = typer.Option(
+        False, "--keep", help="Keep the compiled corpus instead of a temp dir."
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the result as JSON."),
+) -> None:
+    """Solve benchmark: compile a fresh, randomised corpus (several variants per supported
+    archetype, each with a unique sentinel flag) and measure the REAL end-to-end solve
+    rate — a case counts only when `solve` captures that exact sentinel. Reports solve rate
+    per archetype and overall, plus every miss with its honest blocker. This EXECUTES the
+    targets; it is separate from the classification `eval`."""
+    import tempfile
+    from pathlib import Path as _Path
+
+    from core.eval import format_solve_report, run_solve_bench
+
+    out_dir = _Path(tempfile.mkdtemp(prefix="binexplain-solvebench-"))
+    try:
+        report = run_solve_bench(out_dir, seed=seed, timeout_s=timeout)
+    except RuntimeError as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(code=1) from exc
+
+    if as_json:
+        console.print_json(data=dataclasses.asdict(report))
+    else:
+        console.print(format_solve_report(report))
+    if keep:
+        console.print(f"\n[dim]corpus kept in {out_dir}[/dim]")
+
+
+@app.command()
 def autopwn(
     binary: Path = typer.Argument(
         ..., exists=True, readable=True, help="The target binary (local copy, for recon)."
