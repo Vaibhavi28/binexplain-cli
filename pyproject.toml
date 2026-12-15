@@ -69,6 +69,9 @@ ignore = [
 "tests/**" = ["S101", "S603", "S607", "S324", "S105"]
 # The eval harness compiles its OWN corpus sources with gcc (trusted, fixed argv).
 "core/eval/harness.py" = ["S603", "S607"]
+# The solve benchmark compiles its OWN generated sources with gcc (trusted, fixed argv),
+# and uses `random` to vary corpus layout — benchmark variety, never cryptographic.
+"core/eval/solvebench.py" = ["S603", "S607", "S311"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
