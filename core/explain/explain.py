@@ -407,6 +407,14 @@ def run_explain(path: str, *, want_asm: bool = False) -> ExplainReport:
                     "for the full walkthrough); only static facts are available"
                 )
                 return report
+            # Scan the binary's strings for encoded/keyed content (base64 blobs, JWTs, …)
+            # so `explain` surfaces them in plain language alongside the code walkthrough.
+            try:
+                from core.decode import scan_encoded
+
+                report.encoded_strings = scan_encoded(engine.strings())
+            except Exception:
+                report.encoded_strings = []
             functions = engine.functions()
             if not functions:
                 report.notes.append("no functions were recovered from the binary")
