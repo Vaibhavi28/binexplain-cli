@@ -36,7 +36,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# The six archetypes the solver actually attempts end to end.
+# Every archetype the solver attempts end to end (ranked solvers + deterministic fallbacks).
 SOLVE_ARCHETYPES = (
     "ret2win",
     "ret2libc",
@@ -44,7 +44,18 @@ SOLVE_ARCHETYPES = (
     "var_overwrite",
     "rop",
     "control_redirect",
+    "srop",
+    "stack_pivot",
+    "ret2dlresolve",
 )
+
+# Difficulty axis, orthogonal to the archetype (CLAUDE.md / the AUTORUN task's twist levels):
+#   clean         — textbook single-shot shape, default parameters;
+#   parameterized — odd offsets, mixed protections, unusual input readers (the "heavily
+#                   parameterized" level that the recogniser must stay robust under);
+#   multistage    — more than one interaction/stage to reach or trigger the bug (a gate to
+#                   pass first, a leak-then-exploit, a staging read before the overflow).
+TWIST_LEVELS = ("clean", "parameterized", "multistage")
 
 
 @dataclass(frozen=True)
@@ -54,9 +65,12 @@ class SolveChallenge:
     ``sentinel`` is the unique flag that must be captured for a solve to count.
     ``expected_solvable`` is our prior that the current solver *should* crack this variant
     in this environment; the benchmark then verifies that prior empirically. Variants we
-    know are genuinely hard for the tool (PIE partial-overwrite, libc-dependent) are marked
-    ``False`` so they are not mistaken for regressions when they miss — but they still run
-    and still count in the real solve rate.
+    know are genuinely hard for the tool (PIE partial-overwrite, libc-dependent, modern-glibc
+    ret2dlresolve) are marked ``False`` so they are not mistaken for regressions when they
+    miss — but they still run and still count in the real solve rate.
+
+    ``twist`` places the variant on the difficulty axis (see ``TWIST_LEVELS``) so the report
+    can break the solve rate down per archetype AND per twist level.
     """
 
     name: str
@@ -65,6 +79,7 @@ class SolveChallenge:
     flags: tuple[str, ...]
     sentinel: str
     expected_solvable: bool = True
+    twist: str = "clean"
 
 
 # --- randomised building blocks -----------------------------------------------
@@ -135,6 +150,29 @@ _PIE = ("-fno-stack-protector", "-fPIE", "-pie", "-w")
 # it), whereas racing a shell through those reads was the format-string benchmark's flake.
 _WIN_PRINT_FLAG = 'system("/bin/cat flag.txt");'
 
+# A shell win (execve/system /bin/sh) — used by the register-starved classes (SROP, stack
+# pivot, ret2dlresolve) whose whole point is to reach code execution, not a flag printer. The
+# solver's shell-capture path runs `cat flag.txt` on the popped shell to grab the sentinel.
+_POP_RDI_RSI_RDX_RAX_SYSCALL = (
+    '__asm__(".section .text\\n.intel_syntax noprefix\\n.globl _gchain\\n_gchain:\\n'
+    "pop rdi\\n ret\\n pop rsi\\n ret\\n pop rdx\\n ret\\n pop rax\\n ret\\n"
+    'syscall\\n ret\\n pop rsp\\n ret\\n.att_syntax prefix\\n");'
+)
+_POP_RAX_SYSCALL = (
+    '__asm__(".section .text\\n.intel_syntax noprefix\\n.globl _gsrop\\n_gsrop:\\n'
+    'pop rax\\n ret\\n syscall\\n ret\\n.att_syntax prefix\\n");'
+)
+_POP_RDI_RSI_RDX = (
+    '__asm__(".section .text\\n.intel_syntax noprefix\\n.globl _gdlr\\n_gdlr:\\n'
+    'pop rdi\\n ret\\n pop rsi\\n ret\\n pop rdx\\n ret\\n.att_syntax prefix\\n");'
+)
+
+
+def _twist_for(i: int) -> str:
+    """Tag the first generated variant of a class as the clean textbook shape and the rest as
+    heavily-parameterized (randomised buffer/reader/protection)."""
+    return "clean" if i == 0 else "parameterized"
+
 
 # --- per-archetype generators --------------------------------------------------
 
@@ -143,15 +181,17 @@ def _gen_ret2win(rng: random.Random) -> list[SolveChallenge]:
     out = []
     # Four no-PIE variants (the reliably-solvable primary path) + one PIE partial-overwrite
     # variant (genuinely harder — marked not-expected, but still measured).
+    # clean textbook, then a heavily-parameterized no-PIE pair (odd buffer, mixed reader,
+    # NX-off), then the genuinely-hard PIE partial-overwrite (known-hard, still measured).
     plans = [
-        (_NOPIE, True, "nopie"),
-        (_NOPIE, True, "nopie"),
-        (_NOPIE_EXECSTACK, True, "nx_off"),
-        (_PIE, False, "pie"),
+        (_NOPIE, True, "nopie", "clean"),
+        (_NOPIE, True, "nopie", "parameterized"),
+        (_NOPIE_EXECSTACK, True, "nx_off", "parameterized"),
+        (_PIE, False, "pie", "parameterized"),
     ]
-    for i, (flags, solvable, tag) in enumerate(plans):
+    for i, (flags, solvable, tag, twist) in enumerate(plans):
         wname = rng.choice(_WIN_NAMES)
-        buf = rng.choice((56, 64, 72, 80, 96, 120))
+        buf = 64 if twist == "clean" else rng.choice((56, 72, 80, 96, 120))
         inc, rd = _overflow_reader(rng, buf)
         src = (
             f"{inc}\n#include <stdio.h>\n#include <stdlib.h>\n"
@@ -162,7 +202,7 @@ def _gen_ret2win(rng: random.Random) -> list[SolveChallenge]:
         out.append(
             SolveChallenge(
                 f"ret2win_{tag}_{i}", "ret2win", src, flags,
-                _sentinel(rng, "ret2win"), expected_solvable=solvable,
+                _sentinel(rng, "ret2win"), expected_solvable=solvable, twist=twist,
             )
         )
     return out
@@ -192,6 +232,9 @@ def _gen_ret2libc(rng: random.Random) -> list[SolveChallenge]:
             SolveChallenge(
                 f"ret2libc_{i}", "ret2libc", src, _NOPIE_LAZY,
                 _sentinel(rng, "ret2libc"),
+                # leak puts@GOT -> resolve libc -> return a SECOND time into system: the whole
+                # class is inherently multi-stage (a leak round-trip precedes the exploit).
+                twist="multistage",
             )
         )
     return out
@@ -227,7 +270,7 @@ def _gen_format_string(rng: random.Random) -> list[SolveChallenge]:
         out.append(
             SolveChallenge(
                 f"format_string_{i}", "format_string", src, _NOPIE_LAZY,
-                _sentinel(rng, "format_string"),
+                _sentinel(rng, "format_string"), twist=_twist_for(i),
             )
         )
     return out
@@ -259,7 +302,7 @@ def _gen_var_overwrite(rng: random.Random) -> list[SolveChallenge]:
         out.append(
             SolveChallenge(
                 f"var_overwrite_{i}", "var_overwrite", src, _NOPIE,
-                _sentinel(rng, "var_overwrite"),
+                _sentinel(rng, "var_overwrite"), twist=_twist_for(i),
             )
         )
     return out
@@ -279,6 +322,7 @@ def _gen_rop(rng: random.Random) -> list[SolveChallenge]:
         out.append(
             SolveChallenge(
                 f"rop_{i}", "rop", src, _NOPIE, _sentinel(rng, "rop"),
+                twist=_twist_for(i),
             )
         )
     return out
@@ -300,7 +344,98 @@ def _gen_control_redirect(rng: random.Random) -> list[SolveChallenge]:
         out.append(
             SolveChallenge(
                 f"control_redirect_{i}", "control_redirect", src, _NOPIE,
-                _sentinel(rng, "control_redirect"),
+                _sentinel(rng, "control_redirect"), twist=_twist_for(i),
+            )
+        )
+    return out
+
+
+def _gen_srop(rng: random.Random) -> list[SolveChallenge]:
+    out = []
+    # SROP: register-starved (pop rax + syscall, NO pop rdi/rsi/rdx) with a "/bin/sh" string.
+    # One forged SigreturnFrame does execve. The clean/parameterized variants carry the
+    # string (reliably solvable); the multistage variant removes it so the chain would have
+    # to stage "/bin/sh" via a read frame (stack-address-dependent) — honest known-hard.
+    plans = [
+        (True, "clean", True),          # has /bin/sh, default buffer
+        (True, "parameterized", True),  # has /bin/sh, odd buffer
+        (True, "parameterized", True),
+        (False, "multistage", False),   # no /bin/sh -> must stage it; known-hard
+    ]
+    for i, (has_binsh, twist, solvable) in enumerate(plans):
+        buf = 64 if twist == "clean" else rng.choice((56, 72, 88, 96))
+        rsize = buf + rng.choice((256, 320, 400))
+        binsh_decl = 'char binsh[] = "/bin/sh";\n' if has_binsh else ""
+        src = (
+            f"#include <unistd.h>\n{binsh_decl}{_POP_RAX_SYSCALL}\n"
+            f"void vuln(void){{ char buf[{buf}]; read(0, buf, {rsize}); }}\n"
+            "int main(void){ vuln(); return 0; }\n"
+        )
+        out.append(
+            SolveChallenge(
+                f"srop_{twist}_{i}", "srop", src, _NOPIE,
+                _sentinel(rng, "srop"), expected_solvable=solvable, twist=twist,
+            )
+        )
+    return out
+
+
+def _gen_stack_pivot(rng: random.Random) -> list[SolveChallenge]:
+    out = []
+    # Stack pivot: a SHORT overflow (buf+16, no room for a full chain) plus a large writable
+    # global another read fills. Stage the execve chain in the global, overwrite the saved RIP
+    # with `pop rsp ; ret` + the global's address. Inherently two-read (multistage), so the
+    # clean variant is already a 2-stage shape; parameterized varies the sizes.
+    plans = [("clean",) , ("parameterized",), ("parameterized",), ("multistage",)]
+    for i, (twist,) in enumerate(plans):
+        buf = 64 if twist == "clean" else rng.choice((56, 72, 88))
+        stage_sz = rng.choice((1024, 1536, 2048))
+        over = buf + rng.choice((24, 32, 40))  # just past the saved RIP — too short for a chain
+        extra_read = ""
+        if twist == "multistage":
+            # an extra leading prompt read the pivot feed-order must account for: harder.
+            extra_read = "    char tmp[16]; read(0, tmp, 8);\n"
+        src = (
+            f"#include <unistd.h>\nchar stage[{stage_sz}];\n{_POP_RDI_RSI_RDX_RAX_SYSCALL}\n"
+            "void vuln(void){\n"
+            f"{extra_read}"
+            f"    char buf[{buf}];\n"
+            f"    read(0, stage, {stage_sz});\n"
+            f"    read(0, buf, {over});\n}}\n"
+            "int main(void){ vuln(); return 0; }\n"
+        )
+        out.append(
+            SolveChallenge(
+                f"stack_pivot_{twist}_{i}", "stack_pivot", src, _NOPIE,
+                _sentinel(rng, "stack_pivot"),
+                expected_solvable=(twist != "multistage"), twist=twist,
+            )
+        )
+    return out
+
+
+def _gen_ret2dlresolve(rng: random.Random) -> list[SolveChallenge]:
+    out = []
+    # ret2dlresolve: non-PIE, partial RELRO (lazy binding), no leak, no system import — forge
+    # the resolver structures to call system('/bin/sh'). The classic technique is HARDENED on
+    # glibc >= ~2.35 (the resolver rejects the forged symbol index), so on a modern host these
+    # are known-hard: the solver still builds + fires the complete chain and emits it as the
+    # runnable human exploit path (principle 6), and reports an honest blocker, never a fake.
+    for i in range(3):
+        twist = ("clean", "parameterized", "parameterized")[i]
+        buf = 64 if twist == "clean" else rng.choice((56, 72, 96))
+        rsize = buf + rng.choice((256, 384, 512))
+        src = (
+            f"#include <unistd.h>\n{_POP_RDI_RSI_RDX}\n"
+            f"void vuln(void){{ char buf[{buf}]; read(0, buf, {rsize}); }}\n"
+            "int main(void){ vuln(); return 0; }\n"
+        )
+        out.append(
+            SolveChallenge(
+                f"ret2dlresolve_{twist}_{i}", "ret2dlresolve", src, _NOPIE_LAZY,
+                _sentinel(rng, "ret2dlresolve"),
+                # known-hard on modern glibc (see above) — still measured, still counts.
+                expected_solvable=False, twist=twist,
             )
         )
     return out
@@ -313,6 +448,9 @@ _GENERATORS = (
     _gen_var_overwrite,
     _gen_rop,
     _gen_control_redirect,
+    _gen_srop,
+    _gen_stack_pivot,
+    _gen_ret2dlresolve,
 )
 
 
@@ -371,6 +509,7 @@ class SolveOutcome:
     blocker: str | None = None
     elapsed_s: float = 0.0
     compiled: bool = True
+    twist: str = "clean"
 
 
 @dataclass
@@ -396,6 +535,14 @@ class SolveBenchReport:
         for arch in SOLVE_ARCHETYPES:
             cases = [o for o in self.outcomes if o.archetype == arch]
             agg[arch] = (sum(1 for o in cases if o.solved), len(cases))
+        return agg
+
+    def by_twist(self) -> dict[str, tuple[int, int]]:
+        """twist level -> (solved, total), in TWIST_LEVELS order."""
+        agg: dict[str, tuple[int, int]] = {}
+        for twist in TWIST_LEVELS:
+            cases = [o for o in self.outcomes if o.twist == twist]
+            agg[twist] = (sum(1 for o in cases if o.solved), len(cases))
         return agg
 
     def misses(self) -> list[SolveOutcome]:
@@ -435,6 +582,7 @@ def _run_one(ch: SolveChallenge, binary: Path, timeout_s: float) -> SolveOutcome
         archetype=ch.archetype,
         expected_solvable=ch.expected_solvable,
         sentinel=ch.sentinel,
+        twist=ch.twist,
     )
     ctx = mp.get_context("fork")
     q = ctx.Queue()
@@ -495,7 +643,7 @@ def run_solve_bench(
                 SolveOutcome(
                     name=ch.name, archetype=ch.archetype,
                     expected_solvable=ch.expected_solvable, sentinel=ch.sentinel,
-                    compiled=False, blocker="compile failed",
+                    compiled=False, blocker="compile failed", twist=ch.twist,
                 )
             )
             continue
@@ -611,6 +759,13 @@ def format_solve_report(report: SolveBenchReport) -> str:
     for arch, (solved, total) in report.by_archetype().items():
         rate = f"{solved / total:.0%}" if total else "-"
         lines.append(f"{arch:<18}{f'{solved}/{total}':>10}{rate:>8}")
+
+    lines.append("")
+    lines.append(f"{'twist level':<18}{'solved':>10}{'rate':>8}")
+    lines.append("-" * 36)
+    for twist, (solved, total) in report.by_twist().items():
+        rate = f"{solved / total:.0%}" if total else "-"
+        lines.append(f"{twist:<18}{f'{solved}/{total}':>10}{rate:>8}")
 
     misses = report.misses()
     lines.append("")
