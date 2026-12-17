@@ -310,9 +310,89 @@ def test_solve_generated_ret2libc_captures_sentinel(tmp_path):
     assert sr.result.flag == ch.sentinel
 
 
+@requires_gcc
+@requires_gdb
+@requires_pwntools
+def test_solve_generated_srop_captures_sentinel(tmp_path):
+    # Register-starved overflow (pop rax + syscall, no pop rdi/rsi/rdx) with a "/bin/sh"
+    # string: one forged SigreturnFrame does execve('/bin/sh'). Must solve deterministically.
+    ch, sr = _solve_generated("srop", tmp_path)
+    assert sr.result is not None
+    assert sr.result.outcome == "solved", sr.result.summary
+    assert sr.result.archetype == "srop"
+    assert sr.result.flag == ch.sentinel
+
+
+@requires_gcc
+@requires_gdb
+@requires_pwntools
+def test_solve_generated_stack_pivot_captures_sentinel(tmp_path):
+    # Short overflow + a large writable staging global: stage the execve chain there and pivot
+    # rsp onto it via `pop rsp`. The fallback solver finds its own offset (the staging read
+    # would swallow the generic finder's single blob) and verifies the sentinel.
+    ch, sr = _solve_generated("stack_pivot", tmp_path)
+    assert sr.result is not None
+    assert sr.result.outcome == "solved", sr.result.summary
+    assert sr.result.archetype == "stack_pivot"
+    assert sr.result.flag == ch.sentinel
+
+
+@requires_gcc
+@requires_gdb
+@requires_pwntools
+def test_ret2dlresolve_builds_chain_and_never_crashes(tmp_path):
+    # ret2dlresolve is hardened on modern glibc (>= ~2.35), so we do not require a captured
+    # flag here. We DO require the strengthened solver to behave honestly (principles 4/6):
+    # build+emit the complete runnable chain and either solve or report a one-line blocker —
+    # never crash, hang, or fake a solve.
+    import shutil
+
+    from core.exploit import AutopwnOptions, Target, run_solve
+
+    if shutil.which("gcc") is None:
+        pytest.skip("gcc not available")
+    dlr = [c for c in generate_solve_corpus(seed=1) if c.archetype == "ret2dlresolve"]
+    ch = next(c for c in dlr if c.twist == "clean")
+    binary = compile_solve_challenge(ch, tmp_path)
+    if binary is None:
+        pytest.skip("could not compile generated ret2dlresolve variant")
+    (tmp_path / "flag.txt").write_text(ch.sentinel + "\n")
+    target = Target.local(str(binary), cwd=str(tmp_path), env={"FLAG": ch.sentinel})
+    sr = run_solve(str(binary), target, AutopwnOptions(flag_cmd="cat flag.txt"))
+    assert sr.result is not None
+    # Honest outcome either way; if it solved, it must be the exact sentinel.
+    assert sr.result.outcome in ("solved", "unsolved", "scaffolded")
+    if sr.result.outcome == "solved":
+        assert sr.result.flag == ch.sentinel
+    else:
+        # the runnable chain / blocker is still produced (the human exploit path)
+        assert sr.result.blocker or sr.result.summary
+
+
 def test_generate_variant_rejects_unknown_archetype():
     with pytest.raises(KeyError):
         generate_variant("not_an_archetype")
+
+
+def test_ret2dlresolve_variants_are_known_hard_on_modern_glibc():
+    # The classic technique is hardened on glibc >= ~2.35; the generator marks every variant
+    # known-hard so a miss is not mistaken for a regression (it is still measured + counted).
+    corpus = generate_solve_corpus(seed=7)
+    dlr = [c for c in corpus if c.archetype == "ret2dlresolve"]
+    assert dlr, "expected ret2dlresolve variants for coverage"
+    assert all(not c.expected_solvable for c in dlr)
+
+
+def test_every_archetype_has_clean_and_parameterized_twists():
+    from core.eval import TWIST_LEVELS
+
+    corpus = generate_solve_corpus(seed=8)
+    for arch in ("ret2win", "srop", "stack_pivot", "ret2dlresolve"):
+        twists = {c.twist for c in corpus if c.archetype == arch}
+        assert "clean" in twists, arch
+        assert "parameterized" in twists, arch
+    # the twist axis is populated across the whole corpus
+    assert {c.twist for c in corpus} == set(TWIST_LEVELS)
 
 
 def test_challenge_is_frozen():
