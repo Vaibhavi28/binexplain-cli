@@ -273,6 +273,26 @@ def _gen_format_string(rng: random.Random) -> list[SolveChallenge]:
                 _sentinel(rng, "format_string"), twist=_twist_for(i),
             )
         )
+
+    # A single (NON-loop) printf followed by exit(): there is no second printf to re-call,
+    # so the loop-only overwrite misses — the solver must redirect a GOT entry invoked AFTER
+    # the format bug (exit@GOT). Exercises the multi-target broadening (multistage twist).
+    wname = rng.choice(_WIN_NAMES)
+    buf = rng.choice((96, 120, 128))
+    src = (
+        "#include <stdio.h>\n#include <stdlib.h>\n#include <unistd.h>\n"
+        f"void {wname}(void){{ {_WIN_PRINT_FLAG} }}\n"
+        "int main(void){\n"
+        f"    {_SETUP}\n    char buf[{buf}];\n"
+        f"    int n = read(0, buf, {buf - 8});\n    buf[n > 0 ? n : 0] = 0;\n"
+        "    printf(buf);\n    exit(0);\n}\n"
+    )
+    out.append(
+        SolveChallenge(
+            "format_string_exit_4", "format_string", src, _NOPIE_LAZY,
+            _sentinel(rng, "format_string"), twist="multistage",
+        )
+    )
     return out
 
 
