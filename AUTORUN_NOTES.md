@@ -29,6 +29,78 @@ Tests + ruff clean. Newest decisions first.
   `var_overwrite` (gate `cmp [+0xc], 0x59682f00`, pad 76) — the ranking now leads with
   `(var_overwrite, solved)`.
 
+## Part 1 — new/strengthened solvers (SROP, stack pivot, ret2dlresolve, format-string)
+
+**Decisions:**
+- **SROP** (`core/exploit/solvers/srop.py`, ranked solver). The register-starved case plain
+  ROP cannot build: `pop rax` + `syscall` but no `pop rdi/rsi/rdx`. Builds one pwntools
+  `SigreturnFrame` (rax=59, rdi="/bin/sh", rip=syscall), triggers via `pop rax; 15; syscall`.
+  Already ranked above plain ROP at a tie (spec priority 65 > 60), so it is tried first on
+  exactly the binaries it is meant for. Solves end-to-end. No "/bin/sh" in the image → honest
+  scaffold (staging would be stack-address-dependent).
+- **Stack pivot** (`core/exploit/pivot.py` + `solvers/stackpivot.py`) — a deterministic
+  **fallback** (like var_overwrite), NOT a ranked archetype: a short overflow with gadgets
+  present classifies as plain ROP, and the pivot is only what makes a too-big chain fit, so
+  forcing it into the ranking would destabilise `rop`. Detects the shape by disassembling the
+  reader function: a reader whose pointer arg is a **writable global** (an `lea` with a
+  resolved `ptr` in a writable section — `.bss` matched via `vsize`, since its on-disk `size`
+  is 0) and a large size is the *staging buffer*; an `rbp`-relative reader is the *overflow*.
+  Stages an execve chain + "/bin/sh" in the global, pivots `rsp` there with `pop rsp`. **Finds
+  its own offset** with a staging-read-sized prefix, because the generic single-blob finder is
+  swallowed by the staging read. Solves end-to-end; the ranking reconcile surfaces it.
+- **ret2dlresolve strengthened** (`solvers/ret2dlresolve.py`) — was a one-line hint string;
+  now a real pwntools `Ret2dlresolvePayload` chain (`rop.read` the forged structs into `.bss`,
+  `rop.ret2dlresolve`, fire both stages, verify). **Honest limit:** the classic technique is
+  hardened on glibc ≥ ~2.35 (this host is 2.39) — the resolver rejects the forged symbol index
+  and it SIGSEGVs rather than resolving. So it builds + fires + emits the complete runnable
+  chain as the human exploit path (principle 6) and reports the honest blocker, never a fake
+  solve (principle 4). Benchmark variants are marked known-hard accordingly.
+- **Format-string broadened** (`solvers/format_string.py`) — no longer assumes printf-in-a-
+  loop. Multi-target GOT overwrite: try `printf@GOT` first (the loop re-call), then the GOT
+  entries of functions commonly invoked AFTER a one-shot format bug (exit/_exit/puts/fflush/
+  __stack_chk_fail), keep the first that captures a verified flag. A single `printf` then
+  `exit()` now solves via `exit@GOT`. Each full-address overwrite is itself several byte-sized
+  `%n` writes (the "multi-write"). Added a non-loop `exit()` benchmark variant.
+- **`pivot-into-ROP`** is the stack_pivot solver's staged chain: the chain lives in the pivot
+  target, not the overflow, so an overflow far too small for a full ROP chain still runs one.
+
+## Part 4 — never-fail floor (principle 6)
+
+**Decisions:**
+- All new solvers degrade to `None` (fallbacks) or an honest scaffold (ranked) rather than
+  raising; `detect_pivot` and the ret2dlresolve builder swallow analysis failures.
+- `tests/test_never_fail_floor.py` pins the contract: `run_solve` on garbage, a non-ELF file,
+  a fully-hardened no-bug binary, and a twisted-reader overflow always returns a result with a
+  valid outcome and either a verified flag or a human next step (blocker/summary); `--scaffold`
+  still yields a runnable script; a claimed solve is always a verified one.
+
+## Part 3/5 — `--deep` and twist-level benchmark
+
+- `--deep` (part 3) above. Twist levels (part 5): `TWIST_LEVELS = clean | parameterized |
+  multistage`; every generated variant tagged; the report breaks solve rate down per archetype
+  AND per twist level (`SolveBenchReport.by_twist`). `SOLVE_ARCHETYPES` now covers all nine.
+
+## Benchmark results (this host: glibc 2.39, ASLR-off local firing)
+
+Reproducible across seeds 1 and 2 — identical **30/36 (83%)** overall; every miss is a
+pre-marked known-hard case (NO regressions):
+
+```
+archetype          solved   rate        twist level     solved   rate
+ret2win             3/4     75%         clean            7/8     88%
+ret2libc            4/4    100%         parameterized   18/21    86%
+format_string       5/5    100%         multistage       5/7     71%
+var_overwrite       4/4    100%
+rop                 4/4    100%     misses (all known-hard):
+control_redirect    4/4    100%       ret2win_pie_3  (PIE partial-overwrite, ASLR nibble)
+srop                3/4     75%         srop_multistage_3  (no "/bin/sh" -> needs staging)
+stack_pivot         3/4     75%         stack_pivot_multistage_3  (extra leading read)
+ret2dlresolve       0/3      0%         ret2dlresolve_*  (hardened on glibc >= 2.35)
+```
+
+Run it: `binexplain bench --seed 1` (per-archetype + per-twist tables + every miss's blocker),
+or `binexplain bench --runs 3` for the seed-to-seed spread.
+
 ---
 
 # AUTORUN_NOTES — smart decode + encoded-content detection (branch `feat/smart-decode`)
