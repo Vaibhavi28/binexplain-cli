@@ -1,3 +1,36 @@
+# AUTORUN_NOTES — aggressive coverage pass (branch `feat/aggressive-coverage`)
+
+Unattended run off `master`. Five parts, ONE PR, do NOT merge. Goal: maximize what the
+tool reliably AUTO-SOLVES among known techniques (even heavily parameterized), and
+guarantee a useful read + the human exploit path when a twist exceeds auto-chaining
+(principle 6). Never claim a solve without a real captured flag/sentinel (principle 4).
+Tests + ruff clean. Newest decisions first.
+
+## Part 3 — `--deep` flag (coverage-over-speed, still bounded)
+
+**Decisions:**
+- `AutopwnOptions.deep` (default False). `__post_init__` widens every time budget via
+  `max()` so an explicitly larger caller value is never shrunk: symbolic 60→≥180s, per-step
+  25→≥60s, total fire budget 180→≥600s, ranked-candidate tries 3→≥8. Deep is the explicit
+  opt-in (principle 5); the global hard timeout is still honoured, so even a deep run never
+  hangs.
+- Threaded `deep` into `SolveContext`; solvers may brute more rounds / try more chains under
+  it (ret2win PIE partial-overwrite quadruples its ASLR brute rounds when deep + ASLR-on).
+- CLI `--deep` on both `solve` and `autopwn`.
+
+## Part 2 — displayed ranking stays in sync with what actually solved
+
+**Decisions:**
+- Extracted the reconcile into `core.exploit.solve._reconcile_ranking` (was inline) so it is
+  unit-tested directly. When a FALLBACK solver (var_overwrite, control_redirect, symbolic,
+  and the new stack_pivot / srop / ret2dlresolve) verifies a class the classifier ranked
+  below the top — or not at all — that class is surfaced first and tagged `solved`. Verified
+  live: `chal` ranks `ret2libc (medium), format_string (low)` statically but solves as
+  `var_overwrite` (gate `cmp [+0xc], 0x59682f00`, pad 76) — the ranking now leads with
+  `(var_overwrite, solved)`.
+
+---
+
 # AUTORUN_NOTES — smart decode + encoded-content detection (branch `feat/smart-decode`)
 
 Unattended run off `master`. Four jobs, ONE PR, do NOT merge. Honor principle 6 (always
