@@ -72,6 +72,8 @@ ignore = [
 # The solve benchmark compiles its OWN generated sources with gcc (trusted, fixed argv),
 # and uses `random` to vary corpus layout — benchmark variety, never cryptographic.
 "core/eval/solvebench.py" = ["S603", "S607", "S311"]
+# The heap-detection benchmark compiles its OWN corpus sources with gcc (trusted, fixed argv).
+"core/eval/heapbench.py" = ["S603", "S607"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

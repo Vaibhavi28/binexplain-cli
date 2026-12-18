@@ -117,6 +117,47 @@ def dynamic(
 
 
 @app.command()
+def heap(
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="Path to the target binary."
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit structured JSON instead of a human view."
+    ),
+    run: bool = typer.Option(
+        False, "--dynamic/--no-dynamic", help="Also RUN the target in the sandbox so glibc's "
+        "own heap detector can corroborate a finding (opt-in; out of the hot path)."
+    ),
+    stdin_file: Path = typer.Option(
+        None, "--stdin", exists=True, readable=True,
+        help="Feed this file to the target's stdin during --dynamic corroboration."
+    ),
+    timeout: float = typer.Option(
+        5.0, "--timeout", help="Wall-clock seconds for the --dynamic corroboration run."
+    ),
+) -> None:
+    """Detect heap-bug patterns (use-after-free, double-free, heap overflow, dangling
+    pointers), name the allocator PRIMITIVE each yields and the likely house-of technique,
+    and explain the human exploit path. ASSIST-ONLY: heap is never auto-solved — findings
+    are hypotheses with concrete evidence, honest about what static code underdetermines.
+    Static by default; --dynamic runs the target so glibc's heap detector can corroborate."""
+    from core.heap import HeapOptions, analyze_heap
+
+    stdin_data = stdin_file.read_bytes() if stdin_file is not None else b""
+    result = analyze_heap(
+        str(binary),
+        HeapOptions(dynamic=run, dynamic_timeout_s=timeout, stdin_data=stdin_data),
+    )
+
+    if as_json:
+        console.print_json(data=dataclasses.asdict(result))
+    else:
+        from cli.render import render_heap
+
+        render_heap(result, console)
+
+
+@app.command()
 def explain(
     binary: Path = typer.Argument(
         ..., exists=True, readable=True, help="Path to the target binary."
@@ -187,6 +228,10 @@ def bench(
     keep: bool = typer.Option(
         False, "--keep", help="Keep the compiled corpus instead of a temp dir."
     ),
+    heap: bool = typer.Option(
+        True, "--heap/--no-heap", help="Also show the ASSIST-ONLY heap-detection "
+        "precision/recall (shown separately; never folded into the solve rate)."
+    ),
     as_json: bool = typer.Option(False, "--json", help="Emit the result as JSON."),
 ) -> None:
     """Solve benchmark: compile a fresh, randomised corpus (several variants per supported
@@ -195,6 +240,9 @@ def bench(
     per archetype and overall, plus every miss with its honest blocker. This EXECUTES the
     targets; it is separate from the classification `eval`.
 
+    Heap bugs are NOT auto-solved (assist-only), so they are NOT in the solve rate; with
+    --heap (default) their detection precision/recall is shown in a separate section.
+
     With --runs N, runs N consecutive seeds (starting at --seed, or 1) and reports the mean
     solve rate per archetype and overall, plus the lowest and highest across the runs."""
     import tempfile
@@ -202,8 +250,10 @@ def bench(
 
     from core.eval import (
         format_aggregate_report,
+        format_heap_bench,
         format_solve_report,
         run_aggregate_solve_bench,
+        run_heap_bench,
         run_solve_bench,
     )
 
@@ -212,17 +262,25 @@ def bench(
         if runs > 1:
             start = seed if seed is not None else 1
             seeds = list(range(start, start + runs))
-            agg = run_aggregate_solve_bench(out_dir, seeds=seeds, timeout_s=timeout)
-            if as_json:
-                console.print_json(data=dataclasses.asdict(agg))
-            else:
-                console.print(format_aggregate_report(agg))
+            solve_result = run_aggregate_solve_bench(out_dir, seeds=seeds, timeout_s=timeout)
+            solve_text = format_aggregate_report(solve_result)
         else:
-            report = run_solve_bench(out_dir, seed=seed, timeout_s=timeout)
-            if as_json:
-                console.print_json(data=dataclasses.asdict(report))
-            else:
-                console.print(format_solve_report(report))
+            solve_result = run_solve_bench(out_dir, seed=seed, timeout_s=timeout)
+            solve_text = format_solve_report(solve_result)
+
+        # Heap is ASSIST-ONLY: reported in its own section, never folded into the solve rate.
+        heap_report = run_heap_bench(out_dir / "heap") if heap else None
+
+        if as_json:
+            # One valid JSON document: the solve rate and the (separate) heap detection.
+            payload = {"solve": dataclasses.asdict(solve_result)}
+            if heap_report is not None:
+                payload["heap_detection"] = dataclasses.asdict(heap_report)
+            console.print_json(data=payload)
+        else:
+            console.print(solve_text)
+            if heap_report is not None:
+                console.print("\n" + format_heap_bench(heap_report))
     except RuntimeError as exc:
         console.print(f"[red]{exc}[/red]")
         raise typer.Exit(code=1) from exc
