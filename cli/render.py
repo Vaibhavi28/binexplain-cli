@@ -13,6 +13,7 @@ from rich.text import Text
 
 from core.archetypes import ClassificationResult
 from core.dynamic import DynamicReport
+from core.fuzz import FuzzReport
 from core.recon import ReconReport
 
 _FACT = "[dim]\\[FACT][/dim]"
@@ -410,6 +411,68 @@ _OUTCOME_STYLE = {
     "scaffolded": "yellow bold",
     "skipped": "dim",
 }
+
+
+_EXPLOIT_STYLE = {"likely": "red bold", "maybe": "yellow", "unlikely": "dim"}
+
+
+def render_fuzz(report: FuzzReport, console: Console) -> None:
+    """Render a fuzzing-discovery campaign: mode, crashes found, triage, honest next-step."""
+    caps = report.capabilities
+    if not caps.afl_present:
+        console.print(f"[red]fuzzing unavailable:[/red] {caps.afl_detail}")
+        console.print(f"[dim]{report.next_step}[/dim]")
+        return
+
+    cov = "coverage-guided" if caps.coverage else "blind (no coverage)"
+    console.print(
+        f"[bold]fuzz[/bold] {report.path}\n"
+        f"[dim]mode[/dim] {caps.mode} [dim]({cov})[/dim]  "
+        f"[dim]budget[/dim] {report.budget_s:g}s  "
+        f"[dim]ran[/dim] {report.elapsed_s:g}s"
+        + (f"  [dim]execs[/dim] {report.execs}" if report.execs is not None else "")
+    )
+    if not caps.crash_detection_reliable:
+        console.print(f"[yellow]warning:[/yellow] [dim]{caps.crash_detection_detail}[/dim]")
+
+    if report.unique_crashes == 0:
+        console.print(f"\n[yellow]no crash found[/yellow] [dim]({report.blocker})[/dim]")
+        console.print(f"[dim]next:[/dim] {report.next_step}")
+        _render_fuzz_notes(report, console)
+        return
+
+    console.print(
+        f"\n[green]{report.unique_crashes} unique crash(es)[/green] "
+        f"[dim](from {report.crashes_found} crashing input(s))[/dim]"
+    )
+    table = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
+    table.add_column("exploitable")
+    table.add_column("signal")
+    table.add_column("site")
+    table.add_column("len")
+    table.add_column("evidence")
+    for c in report.crashes:
+        style = _EXPLOIT_STYLE.get(c.exploitability, "")
+        prim = c.reasons[0] if c.reasons else ""
+        table.add_row(
+            Text(c.exploitability, style=style),
+            c.signal_name or "?",
+            c.crash_site or "?",
+            str(c.input_len),
+            _snippet(prim, False, limit=80),
+        )
+    console.print(table)
+
+    best = report.best_crash
+    if best is not None and best.input_path:
+        console.print(f"[dim]top crasher saved at[/dim] {best.input_path}")
+    console.print(f"\n[bold]next:[/bold] {report.next_step}")
+    _render_fuzz_notes(report, console)
+
+
+def _render_fuzz_notes(report: FuzzReport, console: Console) -> None:
+    for note in report.notes:
+        console.print(f"[dim]note: {note}[/dim]")
 
 
 def render_solve(sr, console: Console, *, script_path: str | None = None) -> None:
