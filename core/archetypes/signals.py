@@ -307,7 +307,9 @@ def _heap_use(report: ReconReport) -> Evidence | None:
     names = {i.name for i in report.imports}
     if "malloc" in names and ("free" in names or "realloc" in names):
         return Evidence(
-            "heap_use", "malloc/free present — heap activity (family not auto-classified)"
+            "heap_use",
+            "malloc/free present — heap activity (family not auto-classified; "
+            "run `heap` for use-after-free / double-free / overflow detection)",
         )
     return None
 

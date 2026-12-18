@@ -256,6 +256,64 @@ def render_classification(result: ClassificationResult, console: Console) -> Non
 _RUNTIME = "[dim]\\[RUNTIME FACT][/dim]"
 
 
+def render_heap(report, console: Console) -> None:
+    """Render heap analysis: ASSIST-ONLY hypotheses, never an auto-solve (principles 4/6)."""
+    console.print(
+        "\n[bold]heap analysis[/bold] "
+        "[dim]\\[ASSIST-ONLY — heap is never auto-solved; these are hypotheses][/dim]"
+    )
+    if report.glibc_version:
+        console.print(f"[dim]host glibc: {report.glibc_version}[/dim]")
+
+    if report.call_sites:
+        allocs = sum(1 for s in report.call_sites if s.func != "free")
+        frees = sum(1 for s in report.call_sites if s.func == "free")
+        console.print(
+            f"[dim]allocator activity: {allocs} alloc call(s), {frees} free call(s)[/dim]"
+        )
+
+    if not report.bugs:
+        for note in report.notes:
+            console.print(f"[dim]• {note}[/dim]")
+        return
+
+    for i, b in enumerate(report.bugs, 1):
+        style = _CONF_STYLE.get(b.confidence, "white")
+        where = f" in {b.func_name}" if b.func_name else ""
+        console.print(
+            f"\n  {i}. [{style}]{b.title}[/{style}] [dim]({b.confidence})[/dim]"
+            f" at {_hex(b.vaddr)}{where}"
+        )
+        console.print(f"       [green]✓[/green] [dim]{b.pattern}[/dim]")
+        for ev in b.evidence:
+            console.print(f"         [dim]· {ev}[/dim]")
+        if b.explanation:
+            console.print(f"       [white]what:[/white] [dim]{b.explanation}[/dim]")
+        if b.primitive:
+            console.print(f"       [cyan]primitive:[/cyan] {b.primitive}")
+        if b.technique:
+            console.print(f"       [cyan]technique:[/cyan] [dim]{b.technique}[/dim]")
+        if b.hardening:
+            console.print(f"       [yellow]⚑ hardening:[/yellow] [dim]{b.hardening}[/dim]")
+        if b.exploit_path:
+            console.print("       [white]human exploit path:[/white]")
+            for step in b.exploit_path:
+                console.print(f"         [dim]{step}[/dim]")
+        for unk in b.unknowns:
+            console.print(f"       [magenta]•[/magenta] [dim]unknown: {unk}[/dim]")
+
+    dyn = report.dynamic
+    if dyn is not None and dyn.ran:
+        console.print("\n[bold]runtime corroboration[/bold] " + _RUNTIME)
+        if dyn.glibc_error:
+            console.print(f"  [green]✓[/green] glibc aborted: [yellow]{dyn.glibc_error}[/yellow]")
+            console.print(f"       [dim]corroborates: {dyn.confirms}[/dim]")
+        console.print(f"  [dim]{dyn.note}[/dim]")
+
+    for note in report.notes:
+        console.print(f"[dim]• {note}[/dim]")
+
+
 def _snippet(text: str, truncated: bool, limit: int = 200) -> str:
     s = text.replace("\n", "\\n")
     if len(s) > limit:

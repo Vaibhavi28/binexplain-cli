@@ -1,3 +1,68 @@
+# AUTORUN_NOTES — heap bug detection + assist (branch `feat/heap-assist`)
+
+Unattended run off `master`. Goal: recognize common heap vulnerability classes and
+**assist** — heap exploitation cannot be auto-solved, so be honest about that (principle 6)
+and never fake a solve (principle 4). Tests + ruff clean. ONE PR, do NOT merge. Newest first.
+
+## Scope delivered
+
+New `core/heap/` package (web/CLI share it like every other phase — never forked) and a new
+`binexplain heap ./target` command. Heap is wired as an **assist-only** analysis, OUT of the
+static hot path, exposed as its own command (never from `analyze`).
+
+1. **Detection — static linear dataflow on top of rizin** (`core/heap/detect.py`, principle 1:
+   we do NOT re-implement ptmalloc; rizin disassembles, we conduct). A small abstract
+   interpreter walks each function that touches the allocator in straight-line order,
+   tracking which stack slot each `malloc` result lands in and which register points at it,
+   and flags four shapes, each nailed to the concrete address that makes it a bug (principle 2):
+   - **double free** — same slot freed twice with no re-assignment between (reported at the
+     SECOND free);
+   - **use-after-free** — a freed slot's pointer passed to another call (printf/read/write/…)
+     or dereferenced, with no re-assignment between free and use;
+   - **heap overflow** — a reader (`read`/`fgets`/`gets`/…) writes more bytes into a
+     `malloc(N)` buffer than `N` (off the constant size args);
+   - **dangling pointer** — a freed, never-nulled **non-stack** slot (a dying stack local is
+     benign and deliberately NOT flagged — that was the one false-positive source, fixed).
+2. **High-level allocator model** (`core/heap/allocator.py`, declarative, data-only): maps each
+   bug class → the **primitive** it yields (arbitrary allocation / fd leak / chunk overlap) and
+   the likely **house-of** technique (tcache poisoning, fastbin dup, off-by-null / House of
+   Einherjar, unsafe unlink), with an **honest hardening note** resolved against the host glibc
+   — exactly like the `ret2dlresolve` honesty (`[[ret2dlresolve-glibc-hardened]]`). On this
+   host (glibc 2.39) the note says the tcache KEY aborts a naive double free and safe-linking
+   mangles fd pointers; on a pre-2.29 libc it says the naive technique likely works as-is.
+3. **Plain-language explanation + human exploit path** per bug (what it is, why exploitable,
+   the primitive, the step-by-step human path), plus `unknowns` that lead with the honest
+   straight-line/intra-function caveat (principle 3).
+4. **Dynamic corroboration, opt-in** (`core/heap/dynamic.py`, `--dynamic`): run the target once
+   in the EXISTING Phase-3 sandbox and scan stderr for glibc's own heap-abort messages
+   (`free(): double free detected in tcache 2`, `malloc(): corrupted …`, …). A hit is honest
+   confirmation the bug is reachable AND, on a hardened host, direct evidence of the mitigation
+   — it promotes the matching static finding to `high`, and is explicitly NOT a solve.
+5. **Benchmark: heap is assist-only, NOT in the solve rate** (`core/eval/heapbench.py`). A
+   separate labelled corpus (UAF + double-free + overflow variants, plus safe controls) scored
+   for DETECTION precision/recall — never folded into `bench`'s end-to-end solve rate. Shown as
+   its own section by `bench` (`--heap`, default on). Live result: **100% precision & recall on
+   all three classes, 0 false positives on the 4 controls.**
+
+## Honesty / never-fail floor (principles 4 & 6)
+
+- `HeapReport.assist_only` is hard-wired `True`; the report NEVER claims a solve.
+- The orchestrator (`core/heap/heap.py`) is total: non-ELF / no-engine / no-allocator-use each
+  degrade to an honest note with a human next-step, report always valid, JSON-clean.
+- The straight-line pass is explicitly intra-function: menu-driven heap challenges (alloc in one
+  handler, free in another, use in a third) are the cross-function case it CANNOT see — stated
+  in every finding's `unknowns` and in the floor note, which is why heap stays assist-only.
+
+## Tests / lint
+
+- `tests/test_heap.py` (19 tests): pure-unit dataflow on hand-crafted disasm (gcc-free) for
+  each class + the safe cases (reassignment, null-out, bounded read, dying stack local);
+  allocator-model + glibc-parse; never-fail floor on non-ELF; and engine+gcc integration
+  (end-to-end three classes, dynamic double-free corroboration, bench 0-FP / full-recall).
+- `ruff check .` clean (added `core/eval/heapbench.py` to the gcc per-file-ignore).
+
+---
+
 # AUTORUN_NOTES — fuzzing-based bug discovery (branch `feat/fuzzing-discovery`)
 
 Unattended run off `master`. Goal: make the tool FIND crashes in a binary, not just

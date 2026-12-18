@@ -4,6 +4,13 @@ from __future__ import annotations
 
 from .corpus import LABELS, Challenge, builtin_corpus, corpus_by_label
 from .harness import CaseResult, EvalRun, predict, run_eval
+from .heapbench import (
+    HeapBenchReport,
+    HeapChallenge,
+    format_heap_bench,
+    heap_corpus,
+    run_heap_bench,
+)
 from .metrics import EvalMetrics, LabelMetrics, compute_metrics, format_report
 from .solvebench import (
     SOLVE_ARCHETYPES,
@@ -35,6 +42,12 @@ __all__ = [
     "LabelMetrics",
     "compute_metrics",
     "format_report",
+    # heap detection benchmark (ASSIST-ONLY — precision/recall, NOT a solve rate)
+    "HeapBenchReport",
+    "HeapChallenge",
+    "heap_corpus",
+    "run_heap_bench",
+    "format_heap_bench",
     # solve benchmark (end-to-end flag capture; separate from classification eval)
     "SOLVE_ARCHETYPES",
     "TWIST_LEVELS",
