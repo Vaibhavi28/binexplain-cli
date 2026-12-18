@@ -248,6 +248,11 @@ def autopwn(
         help="On an unsolved run, emit a runnable 'you drive' scaffold instead of a "
         "one-line blocker. Default (solver-first) reports why it could not solve.",
     ),
+    deep: bool = typer.Option(
+        False, "--deep", help="Trade time for coverage: extend every time budget, run angr "
+        "harder, try every ranked candidate, and brute more rounds / chains. Still honours a "
+        "(larger) hard timeout — never hangs. Default stays fast for live CTF.",
+    ),
     libc: Path = typer.Option(
         None, "--libc", exists=True, help="libc ELF for leak resolution (remote ret2libc)."
     ),
@@ -289,6 +294,7 @@ def autopwn(
             libc_path=str(libc) if libc is not None else None,
             flag_cmd=flag_cmd,
             scaffold=scaffold,
+            deep=deep,
         ),
     )
 
@@ -317,6 +323,11 @@ def solve(
     scaffold: bool = typer.Option(
         False, "--scaffold", help="On an unsolved run, emit a 'you drive' scaffold instead of "
         "a one-line blocker.",
+    ),
+    deep: bool = typer.Option(
+        False, "--deep", help="Trade time for coverage: extend every time budget, run angr "
+        "harder, try every ranked candidate, and brute more rounds / chains. Still honours a "
+        "(larger) hard timeout — never hangs. Default stays fast for live CTF.",
     ),
     libc: Path = typer.Option(
         None, "--libc", exists=True, help="libc ELF for leak resolution (remote ret2libc)."
@@ -379,6 +390,7 @@ def solve(
             libc_path=str(libc) if libc is not None else None,
             flag_cmd=flag_cmd,
             scaffold=scaffold,
+            deep=deep,
         ),
         fuzz=fuzz,
         fuzz_opts=FuzzOptions(budget_s=fuzz_budget) if fuzz else None,
