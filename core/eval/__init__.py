@@ -7,6 +7,7 @@ from .harness import CaseResult, EvalRun, predict, run_eval
 from .metrics import EvalMetrics, LabelMetrics, compute_metrics, format_report
 from .solvebench import (
     SOLVE_ARCHETYPES,
+    TWIST_LEVELS,
     AggregateSolveReport,
     RateStats,
     SolveBenchReport,
@@ -36,6 +37,7 @@ __all__ = [
     "format_report",
     # solve benchmark (end-to-end flag capture; separate from classification eval)
     "SOLVE_ARCHETYPES",
+    "TWIST_LEVELS",
     "SolveBenchReport",
     "SolveChallenge",
     "SolveOutcome",
