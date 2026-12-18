@@ -341,6 +341,13 @@ def solve(
         None, "--env", "-e", help="KEY=VALUE env var for local firing (repeatable) — e.g. a "
         "planted FLAG for a getenv-based challenge.",
     ),
+    fuzz: bool = typer.Option(
+        False, "--fuzz", help="Run a fuzzing discovery pass FIRST (opt-in; slow): find a "
+        "crash and, if it gives RIP control, chain it into the solve.",
+    ),
+    fuzz_budget: float = typer.Option(
+        60.0, "--fuzz-budget", help="Wall-clock seconds for the --fuzz campaign."
+    ),
     output: Path = typer.Option(
         None, "--output", "-o", help="Write the generated pwntools script to this path."
     ),
@@ -349,10 +356,13 @@ def solve(
     """One-shot end-to-end solve: recon -> classify -> dynamic -> autopwn. Picks the top
     archetype, attempts a VERIFIED solve, and prints either the captured flag or a
     one-line 'unsolved: <blocker>'. EXECUTES the target locally unless --remote or
-    --script-only. The individual `analyze`, `dynamic`, and `autopwn` commands remain."""
+    --script-only. With --fuzz, a time-budgeted fuzzing pass runs first to DISCOVER a crash
+    and chain it in. The individual `analyze`, `dynamic`, `fuzz`, and `autopwn` commands
+    remain."""
     import dataclasses as _dc
 
     from core.exploit import AutopwnOptions, Target, parse_remote, run_solve
+    from core.fuzz import FuzzOptions
 
     env_map: dict[str, str] = {}
     for item in env or []:
@@ -382,6 +392,8 @@ def solve(
             scaffold=scaffold,
             deep=deep,
         ),
+        fuzz=fuzz,
+        fuzz_opts=FuzzOptions(budget_s=fuzz_budget) if fuzz else None,
     )
 
     if output is not None and sr.result is not None and sr.result.script:
@@ -393,6 +405,50 @@ def solve(
         from cli.render import render_solve
 
         render_solve(sr, console, script_path=str(output) if output else None)
+
+
+@app.command()
+def fuzz(
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="Path to the target binary (it WILL be run)."
+    ),
+    budget: float = typer.Option(
+        60.0, "--budget", help="Wall-clock seconds for the campaign (opt-in; out of the hot path)."
+    ),
+    seeds: Path = typer.Option(
+        None, "--seeds", exists=True, help="Directory of seed inputs (else synthetic seeds)."
+    ),
+    first: bool = typer.Option(
+        False, "--first", help="Stop at the first crash instead of using the whole budget."
+    ),
+    keep: Path = typer.Option(
+        None, "--keep", help="Directory to keep crashing inputs in (else a temp dir)."
+    ),
+    as_json: bool = typer.Option(False, "--json", help="Emit the result as JSON."),
+) -> None:
+    """Fuzzing-based bug DISCOVERY: drive AFL++ on a source-less binary for a time-budgeted
+    campaign, collect crashes, and triage each one (signal, RIP/register control, write
+    primitive) with an honest exploitability verdict. EXECUTES the target. Opt-in and
+    bounded — never on the static hot path. No crash in the budget is reported plainly,
+    not as a failure."""
+    from core.fuzz import FuzzOptions, run_fuzz
+
+    report = run_fuzz(
+        str(binary),
+        FuzzOptions(
+            budget_s=budget,
+            corpus_dir=str(seeds) if seeds else None,
+            stop_on_first_crash=first,
+            durable_dir=str(keep) if keep else None,
+        ),
+    )
+
+    if as_json:
+        console.print_json(data=dataclasses.asdict(report))
+    else:
+        from cli.render import render_fuzz
+
+        render_fuzz(report, console)
 
 
 @app.command()
