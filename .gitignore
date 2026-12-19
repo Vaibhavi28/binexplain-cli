@@ -17,6 +17,15 @@ sandbox/           # throwaway dir for running untrusted binaries
 .env
 # private, personal study notes — never commit or push
 STUDY.md
+# autorun / session notes — local only, never public
+AUTORUN_NOTES.md
+
+# CTF challenge binaries — other people's files, never committed or redistributed.
+# Point the tool at these locally; they must stay out of the repo.
+chal
+schooled.elf
+where_we_jmping
+*.elf
 
 # Heavy / downloaded artifacts — don't track
 libc-database/     # bundled libc db (fetch separately)
