@@ -61,6 +61,39 @@ def test_decode_chains_base64_then_zlib():
     assert r.final_text == "flag{zlibbed}"
 
 
+def test_decompression_bomb_is_refused_not_inflated():
+    """A tiny compressed blob that inflates past the cap must be refused, never expanded
+    into memory (decompression-bomb DoS guard). The small compressed bytes should pass
+    through auto_decode without a gzip/zlib/bz2/xz step being taken on them."""
+    import bz2 as _bz2
+    import lzma as _lzma
+
+    from core.decode.decode import _MAX_DECOMPRESS, _try_bz2, _try_gzip, _try_lzma, _try_zlib
+
+    payload = b"\x00" * (_MAX_DECOMPRESS + 4096)  # just over the cap once inflated
+    assert _try_gzip(gzip.compress(payload)) is None
+    assert _try_zlib(zlib.compress(payload)) is None
+    assert _try_bz2(_bz2.compress(payload)) is None
+    assert _try_lzma(_lzma.compress(payload)) is None
+
+    # And the public pipeline does not take a decompression step on the bomb either.
+    bomb_b64 = base64.b64encode(gzip.compress(payload)).decode()
+    r = auto_decode(bomb_b64)
+    assert "gzip" not in [s.codec for s in r.steps]
+
+
+def test_decompression_under_cap_still_decodes():
+    body = b"B" * (1024 * 1024)  # 1 MiB, well under the cap
+    assert _try_gzip_ok(body)
+
+
+def _try_gzip_ok(body: bytes) -> bool:
+    from core.decode.decode import _try_gzip
+
+    out = _try_gzip(gzip.compress(body))
+    return out is not None and out[0] == body
+
+
 def test_decode_xor_fallback_finds_the_key():
     cipher = bytes(b ^ 0x42 for b in b"flag{xored_blob}")
     r = auto_decode(cipher)

@@ -44,6 +44,14 @@ _SPEWER = r"""
 int main(void){ for(long i=0;i<5000000L;i++) putchar('A'); return 0; }
 """
 
+# Forks forever. Under the sandbox's RLIMIT_NPROC cap each fork past the headroom fails
+# with EAGAIN, so the target spins harmlessly until the wall-clock kill — it must NOT be
+# able to balloon the host's process count.
+_FORKBOMB = r"""
+#include <unistd.h>
+int main(void){ for(;;){ pid_t p = fork(); if (p == 0) { for(;;) pause(); } } return 0; }
+"""
+
 
 @pytest.fixture(scope="module")
 def built(tmp_path_factory):
@@ -57,6 +65,7 @@ def built(tmp_path_factory):
         ("sleeper", _SLEEPER),
         ("echoer", _ECHOER),
         ("spewer", _SPEWER),
+        ("forkbomb", _FORKBOMB),
     ):
         p = _compile(tmp, name, src, ["-w"])
         if p is None:
@@ -102,6 +111,25 @@ def test_output_is_capped(built):
     o = run_sandboxed([built["spewer"]], limits=SandboxLimits(wall_timeout_s=5, output_cap=4096))
     assert o.stdout_truncated is True
     assert len(o.stdout) <= 4096
+
+
+@requires_gcc
+def test_fork_bomb_is_bounded_and_does_not_exhaust_host(built):
+    """A fork bomb must stay bounded by RLIMIT_NPROC + the wall-clock kill, not balloon the
+    host's process table. We assert the whole thing is torn down within the timeout window
+    and the process group is reaped (no raise, no hang)."""
+    from core.dynamic.sandbox import _count_user_tasks
+
+    before = _count_user_tasks() or 0
+    o = run_sandboxed(
+        [built["forkbomb"]],
+        limits=SandboxLimits(wall_timeout_s=2, cpu_s=2, max_procs=32),
+    )
+    # It is a runaway, so it is killed, not a clean exit — and it must have been reaped.
+    assert o.timed_out is True or o.signal is not None
+    after = _count_user_tasks() or 0
+    # After teardown the UID's process count is back near baseline (killpg reaped the group).
+    assert after <= before + 8
 
 
 @requires_gcc
