@@ -18,7 +18,6 @@ from __future__ import annotations
 import base64
 import binascii
 import bz2
-import gzip
 import html
 import lzma
 import quopri
@@ -28,6 +27,13 @@ import zlib
 from .models import CipherCandidate, DecodeResult, DecodeStep, KeyNeeded, XorCandidate
 
 _MAX_DEPTH = 8
+# Hard cap on the bytes any single decompression step may emit. The input to a decompressor
+# is untrusted (a string pasted by the operator, or lifted verbatim from an attacker-authored
+# binary), and gzip/zlib/bz2/xz all amplify wildly: a few KB can inflate to many GB (a classic
+# "decompression bomb"). Bounding the output keeps a malicious blob from exhausting host memory
+# — the core is shared with the web product, where input arrives over HTTP with no ARG_MAX
+# backstop at all. 64 MiB is far more than any real CTF artifact and still cheap to hold.
+_MAX_DECOMPRESS = 64 * 1024 * 1024
 _B64_RE = re.compile(rb"^[A-Za-z0-9+/=\s]+$")
 _B64URL_RE = re.compile(rb"^[A-Za-z0-9_\-=\s]+$")
 _B32_RE = re.compile(rb"^[A-Z2-7=\s]+$")
@@ -245,41 +251,78 @@ def _try_quopri(data: bytes) -> tuple[bytes, str] | None:
     return None
 
 
+def _zlib_bounded(data: bytes, wbits: int, cap: int = _MAX_DECOMPRESS) -> bytes | None:
+    """Bounded zlib/gzip inflate. ``zlib.decompressobj`` emits at most ``max_length`` bytes and
+    leaves the still-compressed remainder in ``unconsumed_tail`` (it buffers no decoded output),
+    so we feed that tail back until it drains, refusing the moment output would exceed ``cap``.
+    """
+    d = zlib.decompressobj(wbits)
+    out = bytearray()
+    tail = data
+    try:
+        while True:
+            chunk = d.decompress(tail, cap + 1 - len(out))
+            out += chunk
+            if len(out) > cap:
+                return None  # bomb: output exceeds the cap — refuse it
+            tail = d.unconsumed_tail
+            if not tail:
+                break
+        out += d.flush()
+    except zlib.error:
+        return None
+    return bytes(out) if len(out) <= cap else None
+
+
+def _obj_bounded(decompressor, data: bytes, cap: int = _MAX_DECOMPRESS) -> bytes | None:
+    """Bounded bz2/lzma inflate. ``BZ2Decompressor``/``LZMADecompressor`` buffer decoded output
+    internally, so we prime with the full input then drain with empty feeds — each call capped
+    by ``max_length`` — and bail the moment the total would exceed ``cap``.
+    """
+    out = bytearray()
+    try:
+        chunk = decompressor.decompress(data, cap + 1 - len(out))
+        out += chunk
+        while not decompressor.eof:
+            if len(out) > cap:
+                return None  # bomb: output exceeds the cap — refuse it
+            chunk = decompressor.decompress(b"", cap + 1 - len(out))
+            if not chunk and decompressor.needs_input:
+                break  # truncated stream: wants more input but there is none
+            out += chunk
+    except (OSError, EOFError, ValueError, lzma.LZMAError):
+        return None
+    return bytes(out) if len(out) <= cap else None
+
+
 def _try_gzip(data: bytes) -> tuple[bytes, str] | None:
     if not data.startswith(b"\x1f\x8b"):
         return None
-    try:
-        return gzip.decompress(data), "gzip"
-    except (OSError, EOFError, zlib.error):
-        return None
+    # 16 + MAX_WBITS selects gzip framing on the incremental decompressor.
+    out = _zlib_bounded(data, 16 + zlib.MAX_WBITS)
+    return (out, "gzip") if out else None
 
 
 def _try_zlib(data: bytes) -> tuple[bytes, str] | None:
     if len(data) < 2 or data[0] != 0x78:  # 0x78 == zlib CMF for the common window sizes
         return None
-    try:
-        return zlib.decompress(data), "zlib"
-    except zlib.error:
-        return None
+    out = _zlib_bounded(data, zlib.MAX_WBITS)
+    return (out, "zlib") if out else None
 
 
 def _try_bz2(data: bytes) -> tuple[bytes, str] | None:
     if not data.startswith(b"BZh"):
         return None
-    try:
-        return bz2.decompress(data), "bzip2"
-    except (OSError, ValueError, EOFError):
-        return None
+    out = _obj_bounded(bz2.BZ2Decompressor(), data)
+    return (out, "bzip2") if out else None
 
 
 def _try_lzma(data: bytes) -> tuple[bytes, str] | None:
     # xz magic, or a raw/alone-LZMA header (0x5d 00 00, the common lzma defaults).
     if not (data.startswith(b"\xfd7zXZ\x00") or data[:3] == b"\x5d\x00\x00"):
         return None
-    try:
-        return lzma.decompress(data), "xz"
-    except (lzma.LZMAError, EOFError):
-        return None
+    out = _obj_bounded(lzma.LZMADecompressor(), data)
+    return (out, "xz") if out else None
 
 
 _MAGICS = (

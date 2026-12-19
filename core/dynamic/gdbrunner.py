@@ -92,7 +92,7 @@ def run_gdb(
                 stderr=subprocess.STDOUT,
                 cwd=tmp,
                 env=env,
-                preexec_fn=_make_preexec(limits),
+                preexec_fn=_make_preexec(limits, harden_procs=False),
                 close_fds=True,
             )  # binary pipe: the inferior can print arbitrary non-UTF-8 bytes onto this
         except OSError as exc:
