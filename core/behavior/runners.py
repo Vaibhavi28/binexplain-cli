@@ -89,6 +89,10 @@ def run_tracer(
             limits=limits,
             aslr_off=False,  # layout does not matter for behaviour; keep it simple
             cwd=cwd,
+            # argv[0] is the trusted tracer (strace/ltrace); it must fork to launch the
+            # target, so skip the fork cap (it would EAGAIN the tracer). The target is still
+            # bounded by CPU/AS/FSIZE + the wall-clock kill.
+            harden_procs=False,
         )
         out.ran = True
         out.exit_code = outcome.exit_code
