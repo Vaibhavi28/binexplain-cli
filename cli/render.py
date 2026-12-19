@@ -12,6 +12,7 @@ from rich.table import Table
 from rich.text import Text
 
 from core.archetypes import ClassificationResult
+from core.behavior import TraceReport
 from core.dynamic import DynamicReport
 from core.fuzz import FuzzReport
 from core.recon import ReconReport
@@ -862,3 +863,76 @@ def render_identify(result, console: Console, crack=None) -> None:
             console.print(f"[yellow]crack: {crack.note}[/yellow]")
         else:
             console.print(f"[dim]crack skipped: {crack.note}[/dim]")
+
+
+# --- trace (plain-language runtime behaviour) ------------------------------------------
+
+_TRACE_CAT = {
+    "exec": ("green bold", "⚡ ran command"),
+    "flag_file": ("yellow bold", "🚩 flag/secret file"),
+    "compare": ("magenta bold", "🔑 compare"),
+    "env": ("yellow", "🌱 env var"),
+    "network": ("cyan bold", "🌐 network"),
+    "file": ("blue", "📄 file"),
+    "input": ("white", "⌨ input"),
+    "output": ("dim", "🖨 output"),
+    "other": ("dim", "·"),
+}
+
+
+def _trace_cap_line(report: TraceReport) -> str:
+    bits = []
+    for tool, run in (("strace", report.strace), ("ltrace", report.ltrace)):
+        if run is None or not run.available:
+            bits.append(f"[red]✗ {tool}[/red]")
+        elif run.attached:
+            bits.append(f"[green]✓ {tool}[/green] [dim]({run.event_count} calls)[/dim]")
+        else:
+            bits.append(f"[yellow]~ {tool}[/yellow] [dim](no records)[/dim]")
+    return "   ".join(bits)
+
+
+def render_trace(report: TraceReport, console: Console, *, want_raw: bool = False) -> None:
+    """Render the plain-language runtime trace. Everything shown is a RUNTIME FACT — what
+    the binary actually did when we ran it; the category labels are our plain-language read."""
+    console.print(Panel(_trace_cap_line(report),
+                        title=f"runtime trace {_RUNTIME}", title_align="left"))
+
+    # Lead with what matters for exploitation (deduped across both tracers).
+    if report.highlights:
+        lines = []
+        for i, e in enumerate(report.highlights, 1):
+            style, tag = _TRACE_CAT.get(e.category, _TRACE_CAT["other"])
+            lines.append(f"[{style}]{i:>2}. [{tag}][/] {e.sentence}")
+        console.print(Panel("\n".join(lines),
+                            title="what it did — the lines that matter", title_align="left"))
+    else:
+        console.print("[dim]No stand-out exploitation signals (no file opens, compares, "
+                      "command execution, or network seen).[/dim]")
+
+    # The full merged timeline, in program order.
+    if report.timeline:
+        t = Table(show_header=True, header_style="bold", box=None, pad_edge=False)
+        t.add_column("#", justify="right", style="dim")
+        t.add_column("", style="dim")  # tool
+        t.add_column("what happened")
+        for i, e in enumerate(report.timeline, 1):
+            style = _TRACE_CAT.get(e.category, _TRACE_CAT["other"])[0]
+            t.add_row(str(i), e.tool, f"[{style}]{e.sentence}[/]")
+        console.print(Panel(t, title=f"full timeline {_RUNTIME}", title_align="left"))
+
+    if want_raw:
+        for tool, run in (("strace", report.strace), ("ltrace", report.ltrace)):
+            if run is not None and run.raw_lines:
+                body = "\n".join(run.raw_lines[:400])
+                console.print(Panel(body, title=f"raw {tool} ({len(run.raw_lines)} lines)",
+                                    title_align="left", style="dim"))
+
+    for note in report.notes:
+        console.print(f"[dim]• {note}[/dim]")
+
+    if not want_raw and (
+        (report.strace and report.strace.raw_lines)
+        or (report.ltrace and report.ltrace.raw_lines)
+    ):
+        console.print("[dim]• pass --raw to see the exact strace/ltrace lines.[/dim]")
