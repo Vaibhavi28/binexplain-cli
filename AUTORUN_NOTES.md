@@ -1,3 +1,69 @@
+# AUTORUN_NOTES — plain-language runtime trace (branch `feat/trace`)
+
+Unattended run off `master`. Goal: a `binexplain trace ./target` command that RUNS the
+binary under strace + ltrace and tells the user, in plain layman language, what it did at
+runtime — so they never have to learn or read strace/ltrace. Honor principle 6 (never
+hang, always a useful read) and principle 1 (stand on existing engines — we wrap the two
+tracers, we do not write a tracer). Tests + ruff clean. ONE PR, do NOT merge. Newest first.
+
+## Scope delivered
+
+New `core/behavior/` package (web/CLI share it like every other phase — never forked) and a
+new `binexplain trace ./target` command. This EXECUTES the target, so like Phase 3 dynamic
+it is CLI-only and strictly OUT of the static hot path.
+
+1. **Both tracers, boxed and bounded** (`core/behavior/runners.py`). We reuse the EXISTING
+   Phase-3 sandbox (`core.dynamic.sandbox.run_sandboxed`) — fresh temp cwd, rlimits, own
+   process session, hard wall-clock kill — so an untrusted target can neither hang nor
+   escape (principle 6 + the untrusted-binary hygiene Phase 3 established). Optional stdin is
+   fed in; with none, stdin is closed (EOF) so an input-waiting target falls through instead
+   of hanging, with the wall-clock kill as backstop. Each tracer writes its log to a private
+   `-o <file>` (never mixed with the target's own stdout/stderr, which the sandbox captures).
+   - **strace `-f`** with a curated `-e trace=` set (file/network/process/read/write). `-f`
+     is ON so an `execve` into a child (`system("/bin/sh")` → the shell → the command) is
+     followed — that IS "ran a command", the headline CTF signal.
+   - **ltrace, NO `-f`, NO `-e`**: following `system()` into the shell floods the log with
+     the shell's own `malloc`/`strcmp`/`__ctype_b_loc` spam (verified), and an `-e` whitelist
+     is brittle across ltrace builds. The target's own PLT calls (the `strcmp` vs a password,
+     the `fopen`, the `system`) are already clean and complete without either flag.
+2. **Parse + translate to plain English** (`core/behavior/parse.py`, `translate.py`). Each
+   raw syscall / library call becomes one layman sentence nailed to the concrete argument
+   (principle 2): `openat(..,"flag.txt",..)` → `Opened the file "flag.txt".`;
+   `strcmp("you","secret123")` → `Compared your input against the fixed text "secret123"
+   (looks like a password/key check).`; `execve("/bin/sh",["sh","-c","cat flag"])` → `Ran a
+   command: sh -c "cat flag".`; `connect(..1.2.3.4:1337..)` → `Connected out to 1.2.3.4 port
+   1337.` Raw lines are kept behind `--raw`.
+3. **Lead with what matters** (principle 3 / the task's #3). Highlights are extracted
+   cross-tool, de-duplicated by (category, key) — so the same file open seen by BOTH strace
+   (`openat`) and ltrace (`fopen`) collapses to one line — and ranked: command execution,
+   string/password compares, network, flag-shaped file opens, then input reads. The full
+   merged timeline follows; loader/libc/locale noise is filtered out of it (shown only under
+   `--raw`).
+4. **Honest + bounded** (principle 6). ltrace cannot attach to a **static** binary
+   (`Couldn't find .dynsym or .dynstr`, 0 lines) — detected and reported as an honest note,
+   with strace's result still shown. A missing tracer (ltrace is not in the base image) is
+   reported, and the other tracer still runs. A non-ELF / unexecutable target, a crash, or a
+   timeout each degrade to a valid report with a plain explanation — never a crash, never a
+   hang, never empty.
+5. **Devcontainer bake** (`.devcontainer/install-trace.sh`, wired into `post-create.sh`):
+   `apt-get install -y strace ltrace`. strace ships in the base image; ltrace did not, so it
+   is installed here. The script is honest-degrading: if a tracer cannot be installed it
+   prints exactly what blocked it and does not fail the build (the command degrades to the
+   tracer that is present).
+
+## Tests / lint
+
+- `tests/test_behavior_trace.py`: pure-unit parse+translate on captured strace/ltrace lines
+  (no tools needed) for file/compare/exec/network/input; highlight de-dup across tools; the
+  never-fail floor on a non-ELF and a bogus path; and the task's integration test — a gcc
+  binary that `fopen`s a file AND `strcmp`s a constant, asserting the plain timeline names
+  BOTH (gcc + strace + ltrace gated, skipped with a clear reason otherwise).
+- Host check: strace 6.8 present; **ltrace 0.7.3 installed from apt** and verified on
+  no-PIE, PIE, and static (ltrace cleanly reports it cannot attach to static).
+- `ruff check core cli tests` clean. STUDY.md updated.
+
+---
+
 # AUTORUN_NOTES — heap bug detection + assist (branch `feat/heap-assist`)
 
 Unattended run off `master`. Goal: recognize common heap vulnerability classes and

@@ -599,6 +599,58 @@ def repl(
 
 
 @app.command()
+def trace(
+    binary: Path = typer.Argument(
+        ..., exists=True, readable=True, help="Path to the target binary (it WILL be run)."
+    ),
+    stdin_file: Path = typer.Option(
+        None, "--stdin", exists=True, readable=True,
+        help="Feed this file to the target's stdin (else stdin is closed so it can't hang)."
+    ),
+    timeout: float = typer.Option(
+        10.0, "--timeout", help="Hard wall-clock seconds per tracer run (never hangs)."
+    ),
+    strace: bool = typer.Option(
+        True, "--strace/--no-strace", help="Trace syscalls with strace."
+    ),
+    ltrace: bool = typer.Option(
+        True, "--ltrace/--no-ltrace", help="Trace library calls with ltrace."
+    ),
+    raw: bool = typer.Option(
+        False, "--raw", help="Also show the exact strace/ltrace lines behind the translation."
+    ),
+    as_json: bool = typer.Option(
+        False, "--json", help="Emit structured JSON instead of a human view."
+    ),
+) -> None:
+    """Plain-language runtime trace: RUN the binary under strace + ltrace and say, in
+    everyday words, what it did — opened which files, compared your input against which
+    fixed strings (passwords/keys), ran which commands, read input, talked to the network.
+    Leads with the lines that matter for CTF; raw tracer output is behind --raw. EXECUTES
+    the target in a sandbox under a hard timeout (never hangs); out of the static hot path.
+    Honest when a tracer is missing or can't attach (e.g. ltrace on a static binary)."""
+    from core.behavior import TraceOptions, run_trace
+
+    stdin_data = stdin_file.read_bytes() if stdin_file is not None else b""
+    report = run_trace(
+        str(binary),
+        TraceOptions(
+            stdin_data=stdin_data,
+            timeout=timeout,
+            want_strace=strace,
+            want_ltrace=ltrace,
+        ),
+    )
+
+    if as_json:
+        console.print_json(data=dataclasses.asdict(report))
+    else:
+        from cli.render import render_trace
+
+        render_trace(report, console, want_raw=raw)
+
+
+@app.command()
 def version() -> None:
     """Print the version."""
     console.print("binexplain 0.0.1")
