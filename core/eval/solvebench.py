@@ -402,7 +402,7 @@ def _gen_srop(rng: random.Random) -> list[SolveChallenge]:
 
 def _gen_stack_pivot(rng: random.Random) -> list[SolveChallenge]:
     out = []
-    # Stack pivot: a SHORT overflow (buf+16, no room for a full chain) plus a large writable
+    # Stack pivot: a SHORT overflow (room for the pivot gadget + target, not a full chain) plus a
     # global another read fills. Stage the execve chain in the global, overwrite the saved RIP
     # with `pop rsp ; ret` + the global's address. Inherently two-read (multistage), so the
     # clean variant is already a 2-stage shape; parameterized varies the sizes.
@@ -410,7 +410,16 @@ def _gen_stack_pivot(rng: random.Random) -> list[SolveChallenge]:
     for i, (twist,) in enumerate(plans):
         buf = 64 if twist == "clean" else rng.choice((56, 72, 88))
         stage_sz = rng.choice((1024, 1536, 2048))
-        over = buf + rng.choice((24, 32, 40))  # just past the saved RIP — too short for a chain
+        # Overflow just far enough to overwrite the saved RIP with a `pop rsp ; ret` gadget
+        # AND the staging address right after it — but not far enough for a full inline chain.
+        # gcc 16-byte-aligns the frame, so the saved RIP does NOT sit at `buf`: it sits past
+        # roundup(buf,16) + 8 (saved rbp). Measuring the margin from `buf` while ignoring that
+        # padding (e.g. buf+24 for a non-16-aligned buf) yields an overflow too short to even
+        # express the pivot target — a malformed challenge, not a hard one. Clear the aligned
+        # frame + saved rbp first, then leave room for the gadget (8) + staging address (8),
+        # and vary the slack so the layout still differs run to run.
+        pad = (-buf) % 16  # bytes gcc adds to 16-align the frame
+        over = buf + pad + 8 + 16 + rng.choice((0, 8, 16))
         extra_read = ""
         if twist == "multistage":
             # an extra leading prompt read the pivot feed-order must account for: harder.
