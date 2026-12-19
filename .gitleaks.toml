@@ -1,0 +1,21 @@
+# gitleaks config for BinExplain CLI.
+#
+# We extend gitleaks' default ruleset (all real secret rules stay active) and only
+# allowlist a handful of synthetic test fixtures. The decode/encoding module is tested
+# against hand-crafted JWTs whose signatures are literal placeholders ("signature_here",
+# "signature_value") — the whole point of those tests is that the tool flags a JWT as
+# needing a key and never decodes it. They are not credentials.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic JWT test fixtures (placeholder signatures, not real secrets)"
+paths = [
+  '''tests/test_encoded_in_recon\.py''',
+  '''tests/test_decode_smart\.py''',
+  '''tests/test_scan_encoded\.py''',
+]
+# Belt-and-suspenders: these exact fixture tokens are safe wherever they appear.
+regexes = [
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJ1c2VyIjoiYWRtaW4ifQ\.c2lnbmF0dXJlX[A-Za-z0-9_-]+''',
+]
