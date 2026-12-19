@@ -55,6 +55,9 @@ binexplain bench --seed 7 --keep       # reproducible corpus, kept on disk for i
 binexplain dynamic ./target            # EXECUTE in a sandbox: run + crash trace + win-probe
 binexplain dynamic ./target --symbolic # also run the angr leak-finder (slow; hard timeout)
 binexplain dynamic ./target --stdin in.bin   # feed in.bin to the target's stdin
+binexplain trace ./target              # RUN it under strace+ltrace, in plain layman words
+binexplain trace ./target --stdin in.txt     # feed stdin (else it's closed so it can't hang)
+binexplain trace ./target --raw        # also show the exact strace/ltrace lines
 binexplain solve ./target              # ONE shot: recon -> classify -> dynamic -> autopwn
 binexplain solve ./target --deep       # trade time for coverage (wider budgets, more strategies)
 binexplain solve ./target -e FLAG=flag{x}        # plant an env var for a getenv-based chal
@@ -77,7 +80,14 @@ from `analyze`, so the static hot path stays instant and side-effect-free.
 
 `explain` is the plain-language analyst track: a static, layman walkthrough that says what
 each function does, who calls it, and the dangerous calls / magic constants / format-string
-sinks it carries (raw assembly behind `--asm`). `decode` / `identify` are the Phase-4
+sinks it carries (raw assembly behind `--asm`). `trace` is the runtime companion to
+`explain`: it *runs* the binary under strace + ltrace and tells you in everyday words what it
+actually did — which files it opened (flag files flagged), which fixed strings it compared
+your input against (passwords/keys), which commands it ran, what it read, and any network
+activity — leading with the lines that matter for exploitation and keeping the raw tracer
+output behind `--raw`. Like `dynamic` it executes the target (sandboxed, hard timeout, never
+hangs) and is honest when a tracer is missing or can't attach (e.g. ltrace on a static
+binary). `decode` / `identify` are the Phase-4
 encoding/hash helpers (deterministic, instant, no network). `repl` loads the binary once and
 runs all of the above interactively, keeping state, with ghost-text that suggests the likely
 next command (e.g. `solve` once a bug is found); it uses prompt_toolkit when installed
