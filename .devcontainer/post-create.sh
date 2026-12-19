@@ -16,6 +16,10 @@ bash "$here/install-ghidra.sh"
 # installs the apt package and best-effort builds QEMU mode for source-less coverage; it
 # never fails the build (fuzzing degrades to black-box if QEMU mode cannot compile).
 bash "$here/install-afl.sh" || echo "WARNING: AFL++ provisioning hit an issue; see above."
+# strace + ltrace power the plain-language `binexplain trace` command (it runs the target
+# under both tracers). strace is in the base image; ltrace is not. install-trace.sh never
+# fails the build — trace degrades to whichever tracer is present.
+bash "$here/install-trace.sh" || echo "WARNING: tracer provisioning hit an issue; see above."
 
 echo "Installing Python deps (editable package + dev + rzpipe) ..."
 python -m pip install --upgrade pip
